@@ -66,7 +66,7 @@ This skill is activated by:
   assertions, generated mockups, and reconstructed captures cannot substitute.
   Missing evidence yields a COMMENT review that names the gap, so no approval
   and no maintainer handoff
-- Ends each published review, fallback comment, and error comment with the LLM
+- Ends each published review and error comment with the LLM
   profile and model of the conversation that wrote it:
   `LLM profile: <profile> · Model: <model>`. The deterministic script appends
   the footer, never the agent. With default agent publication, it updates only
