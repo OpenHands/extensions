@@ -8,7 +8,7 @@
   "requires": {
     "integrations": {
       "github": {
-        "message": "Reads required CI checks, warns on pull requests, and closes abandoned ones. The scheduled worker reads your GitHub token from a saved secret, GITHUB_PERSONAL_ACCESS_TOKEN by default."
+        "message": "Reads required CI checks, warns on pull requests, and closes abandoned ones. The scheduled worker reads your GitHub token from a saved secret, GITHUB_PERSONAL_ACCESS_TOKEN by default. On OpenHands Cloud and Enterprise, if that secret is not saved, it uses the GitHub account you signed in with or connected under Settings > Integrations."
       }
     },
     "features": [
