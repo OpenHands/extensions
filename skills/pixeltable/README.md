@@ -1,6 +1,6 @@
 # Pixeltable
 
-Use this skill when the project already uses Pixeltable. It covers TableModel application files, computed columns, embedding indexes, FastAPIRouter routes, UDFs (`pxt.udf`), and the `pxt` CLI (`pxt schema`, `pxt service`). Canonical docs: https://docs.pixeltable.com/
+Use this skill when the project already uses Pixeltable. It covers building an application from a spec in phases, TableModel application files, computed columns, embedding indexes, FastAPIRouter routes, UDFs (`pxt.udf`), and the `pxt` CLI (`pxt schema`, `pxt service`, `pxt guide`, `pxt lint`). Release behavior comes from `pxt guide` in the installed Pixeltable (0.7.26 or later). Canonical docs: https://docs.pixeltable.com/
 
 ## Triggers
 
@@ -15,15 +15,16 @@ This skill is activated by the following keywords:
 
 ## What it covers
 
+- Building from a spec in phases, with `pxt lint` clean before the first table
 - Application files (`app.py`) with `TableModel` classes, applied by `pxt schema update`
 - HTTP routes with `FastAPIRouter`, started by `pxt service update`
 - Computed columns that run on insert
 - Embedding indexes and similarity search
-- UDFs, UDAs, and tool calling (`pxt.tools`, `invoke_tools`)
-- Views and iterators (documents, video, audio, images)
-- The `pxt` CLI for schema, serving, inspection, and Cloud
-- Table versions, snapshots, and revert
-- AI provider integrations
+- UDFs and when an expression is enough
+- Schema design: keys, types, nullability, and stored versus computed versus queried values
+- Translating a conventional design (workers, queues, status columns) into tables and columns
+- Safe changes on a catalog that already has data
+- The `pxt` CLI, with release-specific behavior in `pxt guide`
 
 ## Links
 
