@@ -37,11 +37,28 @@ This skill is activated by keywords:
   thread immediately on trigger detection
 - **Automatic summaries**: when the conversation reaches a terminal state the
   agent's final response is posted back to the thread; error/stuck states
-  receive a clear error notice
+  receive a clear error notice, and every result shows the LLM settings source
+  and concrete model
 - **Persistent state**: conversation tracking and poll timestamps are stored
-  in `automation-state/slack_poller_{automation_id}.json` across runs
+  in the automation service's KV store across runs (a local Agent Canvas
+  without one uses `automation-state/slack_poller_{automation_id}.json`)
+- **Runs anywhere**: on a local Agent Canvas, and on OpenHands Cloud and
+  Enterprise, where each conversation is started through the OpenHands API in
+  a sandbox of its own with the user's own settings
 
 ## Prerequisites
+
+> **Connecting Slack from the integration card is not enough.** The Slack
+> integration now saves its user token as `SLACK_MCP_USER_TOKEN`, which this
+> monitor does not read (on a user token it would ignore the token owner's own
+> messages and reply as them). After connecting Slack MCP, you must still set
+> `SLACK_BOT_TOKEN` or `SLACK_USER_TOKEN` under **OpenHands Settings →
+> Secrets**. Without one of these, the cron run stops with "No Slack token
+> found" even though Canvas shows the Slack prerequisite as met.
+
+The footer reports `default` and the concrete model from the server settings
+already used to start the conversation. Follow-up replies keep those recorded
+values because they reuse the same conversation.
 
 Set at least one of the following in **OpenHands Settings - Secrets**:
 
@@ -54,7 +71,7 @@ Optional:
 
 | Secret | Default | Purpose |
 |--------|---------|---------|
-| `OPENHANDS_URL` | `http://localhost:8000` | Base URL for conversation links posted in Slack |
+| `OPENHANDS_URL` | `http://localhost:8000` | Base URL for conversation links posted in Slack (local Agent Canvas only) |
 
 ## Quick Start
 

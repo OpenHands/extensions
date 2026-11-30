@@ -41,6 +41,25 @@ git remote -v && git branch # to find the current org, repo and branch
 git checkout -b create-widget && git add . && git commit -m "Create widget" && git push -u origin create-widget
 ```
 
+## Writing Pull Request Descriptions
+
+Use the `show-me` skill when writing or updating a PR description. If it is not
+available: pick the smallest visual that makes the change clear instead of requiring
+the user to reconstruct it from prose or the raw diff.
+
+- Follow the repository's PR template and contribution rules.
+- Give the PR a plain language title. Focus on what the user needs to see.
+- Lead with what changed and why. Show the important before/after with a focused
+  diff, call tree, component/file tree, pseudocode, or Mermaid diagram, as fits
+  the change. Keep the visual next to the short explanation it supports.
+- Ground examples in the actual base and head revisions. Name the relevant files
+  or symbols and link to source when helpful.
+- Keep simple changes brief; do not force a diagram onto a typo or dependency
+  bump. For a dense UI or design comparison, link a focused HTML artifact
+  when it helps and the host supports it.
+- Visual explanations supplement required tests and screenshots; they do not replace
+  evidence that the changed behavior works.
+
 ## Merging Pull Requests (async merge API)
 
 IMPORTANT:
@@ -63,6 +82,26 @@ gh api repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/merge-async/<UUID>
 
 Final `status` is `merged`, `enqueued` (added to the merge queue, NOT merged yet), or `failed` (see `details.message`).
 A `200` on the PUT means the PR is already merged or queued; a `409` means a merge request is already pending (its UUID is returned).
+
+## Requesting a Review
+
+Trigger a review exactly once, through one path:
+
+- a reviewer request through MCP tools (preferred when they are available),
+- `gh pr edit <number> --repo <owner/repo> --add-reviewer <reviewer-login>`, or
+- the REST endpoint (`POST /repos/{owner}/{repo}/pulls/{number}/requested_reviewers`).
+
+Do not combine paths. Adding the `review-this` label on top of a reviewer
+request is the same double-trigger: a reviewer-request webhook and a
+label webhook can each start an independent agent, producing a formal review
+and a second review-shaped comment for the same request. Do not post an
+`@reviewer please review` comment either - a mention responder can start yet
+another agent.
+
+Check pending requests and submitted reviews before retrying; lack of an
+immediate response is not a reason to trigger another path. If the chosen path
+fails, inspect the error and the repository's documented trigger before using
+an alternative, and never use one in addition to the first.
 
 ## Handling Review Comments
 
