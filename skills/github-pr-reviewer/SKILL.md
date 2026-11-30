@@ -497,9 +497,9 @@ For each repository:
      verifies a submitted review by the token's own user at that head SHA and
      appends the recorded LLM profile and model to each review carrying this
      conversation's marker before marking the review complete. Reviews without
-     that marker are confirmed but never edited. If no review exists, the
-     agent's final response is posted as a comment with provenance. Failed
-     verification or publication is retried on the next poll.
+     that marker are confirmed but never edited. If no review exists, a later
+     worker scan reconciles a finished marked response and submits it as a
+     review. Failed verification or publication is retried on the next scan.
    - Abandons a conversation that has not reached a terminal status within two
      hours, so its checkout can be reclaimed.
 6. Removes the checkout of every finished review, but only after confirming the
@@ -539,6 +539,6 @@ The completion callback fires once for the whole run.
 | Only a few reviews start on a large backlog | The per-scan `max_new_per_run` bound (default 2) reached | No action; later scans drain the remaining oldest eligible PRs, or raise `max_new_per_run` if the deployment can hold more agents |
 | Review result never posts | Conversation still running or stuck | Open the conversation link from the acknowledgement comment |
 | Stale review suppressed | PR head SHA changed while the agent was reviewing | Re-apply the trigger label after the latest commit |
-| Review arrives as a plain comment, not a review | Publishing failed, so the script posted the text as a fallback | Check that the token has Pull requests: Read and Write |
+| Review arrives as a plain comment, not a review | A legacy main.py poll used its comment fallback | Check that the token has Pull requests: Read and Write |
 | Agent reports it cannot clone the repo | Prompt asked it not to; the workspace is already the checkout | No action - the code is at the head SHA in its working directory |
 | Checkouts remain under `repositories/` | Their conversations had not stopped yet | They are removed by a later poll once the conversation is terminal |

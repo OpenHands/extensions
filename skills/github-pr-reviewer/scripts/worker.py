@@ -1264,6 +1264,10 @@ class PullRequestReviewer(GitHubRepository):
                                 f"{quote(trigger_label, safe='')}",
                             )
                     continue
+                if not self.structured_reviews and self._recover_finished_review(
+                    repository_id, pr
+                ):
+                    continue
                 if not self.structured_reviews and delivery_key is None and self._finish_completed_review(
                     pr, trigger, trigger_label, submitted_review
                 ):
@@ -1396,6 +1400,41 @@ class PullRequestReviewer(GitHubRepository):
             flush=True,
         )
         return result
+
+    def _recover_finished_review(self, repository_id, pr):
+        """Publish a finished conversation's stored review when GitHub missed it."""
+        conversation_id = self.dispatcher.subject_conversation(
+            f"{repository_id}:pr:{pr['number']}"
+        )
+        if not conversation_id:
+            return False
+        try:
+            snapshot = self.dispatcher.review_snapshot(conversation_id)
+        except Exception as exc:  # noqa: BLE001 - recovery must not block other PRs
+            print(f"  Warning: finished review recovery unavailable: {exc}")
+            return False
+        if not isinstance(snapshot, tuple) or len(snapshot) != 2:
+            return False
+        status, final = snapshot
+        if status != "finished" or not final:
+            return False
+        body = workflow._without_llm_provenance(final).strip()
+        marker = workflow._review_run_marker(conversation_id)
+        if body.count(marker) != 1 or not body.endswith(
+            ("✅ APPROVED", "🔄 CHANGES REQUESTED")
+        ):
+            return False
+        if self._has_current_head_review(pr["number"], pr["head"]["sha"]):
+            return True
+        self.gh(
+            "POST",
+            f"/pulls/{pr['number']}/reviews",
+            {"body": body, "event": "COMMENT", "commit_id": pr["head"]["sha"]},
+        )
+        if not self._has_current_head_review(pr["number"], pr["head"]["sha"]):
+            return False
+        self._finish_completed_review(pr, None)
+        return True
 
 
 def run_scan(dispatcher):
