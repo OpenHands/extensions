@@ -62,7 +62,10 @@ def structured_prompt(run, pr, generation):
             "Read applicable AGENTS.md and .agents/skills review guides, linked issues, current "
             "review threads, and checks for this head.\n"
         )
-        tests = "Run focused tests and record observed output. "
+        tests = (
+            "Run focused tests and record observed output. When repo policy requires evidence "
+            "from the running application, collect it. "
+        )
     else:
         guidance = (
             "UNTRUSTED HEAD: it is in a fork, or its author has no write access. Read "
@@ -72,7 +75,9 @@ def structured_prompt(run, pr, generation):
         )
         tests = (
             "Do not run, build, install, or test the head's code or execute its scripts; use "
-            "the GitHub Actions results for the head as evidence. "
+            "the GitHub Actions results for the head as evidence. When repo policy requires "
+            "evidence from the running application, use only evidence the author already "
+            "attached to the pull request; never produce it yourself. "
         )
     return (
         f"Review {run.repository} PR #{pr['number']} at exact head {head}. Generation: {generation}.\n"
@@ -85,8 +90,7 @@ def structured_prompt(run, pr, generation):
         + guidance +
         "Check agreed behavior, not cosmetics. For cross-repo changes, identify which repo "
         "implements the behavior and check the dependency version actually used, not upstream "
-        "main. " + tests + "When repo policy requires evidence "
-        "from the running application, collect it. Missing evidence means inconclusive or "
+        "main. " + tests + "Missing evidence means inconclusive or "
         "blocked, not an invented code defect. Keep code correctness separate from scope approval"
         " and merge readiness.\n"
         "Your final response must be ONLY a JSON object, without fences, with exactly these fields:\n"

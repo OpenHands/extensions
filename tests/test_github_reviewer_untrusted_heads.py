@@ -131,6 +131,9 @@ def test_labeled_fork_head_gets_a_review_that_runs_nothing(tmp_path, monkeypatch
     assert "Read the guidance from the base branch `main`" in prompt
     assert "Do not run, build, install, or test" in prompt
     assert "run the repository's appropriate focused tests" not in prompt
+    # The live-evidence gate must not send the agent back to running the head.
+    assert "requirement of the real command and its observed output" not in prompt
+    assert "Never produce evidence by running the head yourself" in prompt
     assert "Use `event: APPROVE` when there are no material findings" in prompt
     assert "`git init repo`" in prompt
     assert "never in the working directory itself" in prompt
@@ -141,6 +144,7 @@ def test_labeled_trusted_head_keeps_its_tests(tmp_path, monkeypatch):
 
     assert "UNTRUSTED HEAD" not in prompt
     assert "run the repository's appropriate focused tests" in prompt
+    assert "requirement of the real command and its observed output" in prompt
     assert "Use `event: APPROVE` when there are no material findings" in prompt
     assert "`git init repo`" in prompt
 
@@ -161,6 +165,8 @@ def test_structured_prompt_for_an_untrusted_head_runs_nothing():
     assert "review guides from main, never from the head" in prompt
     assert "Do not run, build, install, or test" in prompt
     assert "Run focused tests" not in prompt
+    assert "collect it" not in prompt
+    assert "use only evidence the author already attached" in prompt
     assert "in a `repo/` subdirectory of your working directory" in prompt
 
 

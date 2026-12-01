@@ -916,6 +916,13 @@ def _build_review_prompt(
             "`CONTRIBUTING.md`, `CLAUDE.md`, `.cursorrules`, and any review or coding-guideline docs. "
             "Apply that guidance to your review.\n"
         )
+        evidence_rule = (
+            "Never produce evidence by running the head yourself: for this untrusted head, "
+            "evidence is the GitHub Actions results for the exact head and any captures or "
+            "command output the author already attached to the pull request. A UI change with "
+            "compliant live evidence attached, and any non-UI change, continues to step 8 with "
+            "the Actions results as its evidence of running.\n"
+        )
     else:
         guidance = (
             "3. Before reviewing, you MUST read the repository's own guidance to understand the repo first.\n"
@@ -923,6 +930,11 @@ def _build_review_prompt(
             "changed files), plus other relevant docs when present - e.g. `CONTRIBUTING.md`, "
             "`CLAUDE.md`, `.cursorrules`, and any review or coding-guideline docs. Apply that "
             "guidance to your review.\n"
+        )
+        evidence_rule = (
+            "A UI change that does supply compliant live evidence, and any non-UI change "
+            "(backend, API, CLI, script) that follows the existing requirement of the real command and "
+            "its observed output, continues to step 8.\n"
         )
     run_marker = (
         " On the next line put this hidden marker, copied exactly: "
@@ -1002,9 +1014,8 @@ def _build_review_prompt(
         "exactly one review with `event: COMMENT` that names exactly which live evidence is missing, "
         "and end its body with the verdict on its own line: `🔄 CHANGES REQUESTED`. State the gap as "
         "a blocking finding, not a note, and never let a passing test suite stand in for the missing "
-        "capture. A UI change that does supply compliant live evidence, and any non-UI change "
-        "(backend, API, CLI, script) that follows the existing requirement of the real command and "
-        "its observed output, continues to step 8.\n"
+        "capture. "
+        f"{evidence_rule}"
         f"8. Publish one review with `POST /repos/{repo}/pulls/{number}/reviews`, using "
         "`commit_id` equal to the Head SHA above. Use `event: APPROVE` when there are "
         "no material findings; otherwise use `event: COMMENT`. Never use "
