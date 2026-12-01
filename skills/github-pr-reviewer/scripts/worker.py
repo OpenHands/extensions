@@ -176,6 +176,7 @@ class PullRequestReviewer(GitHubRepository):
     # run() invoked on its own (tests, one-off scans), which then bounds its own
     # conversations with a private intake instead.
     scan_intake = None
+    checkout_dir = workflow.REVIEW_CHECKOUT_DIR
 
     @cached_property
     def structured_reviews(self):
@@ -204,6 +205,28 @@ class PullRequestReviewer(GitHubRepository):
     @cached_property
     def github_login(self):
         return self.api("GET", "/user")["login"]
+
+    def _trusted_head(self, pr):
+        """Whether the head is a branch of this repository by an author with write access.
+
+        An untrusted head is reviewed without running its code, with guidance
+        from the base branch.
+        """
+        head_repo = ((pr.get("head") or {}).get("repo") or {}).get("full_name") or ""
+        login = (pr.get("user") or {}).get("login") or ""
+        if head_repo.lower() != self.repository.lower() or not login:
+            return False
+        permissions = self.__dict__.setdefault("_author_permissions", {})
+        if login not in permissions:
+            try:
+                permissions[login] = self.gh(
+                    "GET", f"/collaborators/{quote(login, safe='')}/permission"
+                ).get("permission")
+            except HTTPError as exc:
+                if exc.code not in (403, 404):
+                    raise
+                permissions[login] = None
+        return permissions[login] in workflow.TRUSTED_AUTHOR_PERMISSIONS
 
     @cached_property
     def trigger_reviewer(self):
@@ -260,13 +283,17 @@ class PullRequestReviewer(GitHubRepository):
         number = pr["number"]
         sha = pr["head"]["sha"]
         token = self.token_name
+        trusted = self._trusted_head(pr)
+        checkout = self.checkout_dir
         workspace = (
-            "The workspace contains an empty Git repository. Before fetching, run "
+            f"Do all Git work in a `{checkout}/` subdirectory of your working "
+            "directory, never in the working directory itself. Before fetching, run "
             f"`GH_TOKEN=${{{token}}} gh auth setup-git` so Git uses the "
-            "profile-scoped credential without storing it in the remote URL. Set "
-            f"the plain HTTPS origin to `https://github.com/{self.repository}.git`, "
-            f"fetch PR #{number}, and check out exact head `{sha}` in detached-HEAD "
-            "mode. Set `GIT_TERMINAL_PROMPT=0` on Git network commands so a missing "
+            f"profile-scoped credential without storing it in the remote URL. Run "
+            f"`git init {checkout}`, set its plain HTTPS origin to "
+            f"`https://github.com/{self.repository}.git`, fetch PR #{number}, and "
+            f"check out exact head `{sha}` in detached-HEAD mode. Set "
+            "`GIT_TERMINAL_PROMPT=0` on Git network commands so a missing "
             "permission fails immediately instead of waiting for input."
         )
         if label:
@@ -289,6 +316,7 @@ class PullRequestReviewer(GitHubRepository):
             github_token_secret=token,
             trigger_description=trigger_description,
             conversation_id=conversation_id,
+            untrusted_head=not trusted,
         )
         if label:
             moved_head_instruction = (
@@ -316,6 +344,18 @@ class PullRequestReviewer(GitHubRepository):
                 "Do not change review requests after GitHub accepts the review. "
                 "The deterministic event handler completes the request"
             )
+        if trusted:
+            checks = (
+                "- Inspect the current GitHub Actions results for the exact head and run "
+                "the repository's appropriate focused tests in the workspace. Do not "
+                "modify tracked files.\n"
+            )
+        else:
+            checks = (
+                "- Inspect the current GitHub Actions results for the exact head. Do not "
+                "run, build, install, or test the head's code: it is untrusted. Do not "
+                "modify tracked files.\n"
+            )
         author = ((pr.get("user") or {}).get("login") or "").lower()
         self_review_note = (
             "\n- This pull request is authored by the configured reviewer account, "
@@ -327,10 +367,8 @@ class PullRequestReviewer(GitHubRepository):
         )
         return (
             prompt + "\n\nAcceptance reporting:\n"
-            "- Inspect the current GitHub Actions results for the exact head and run "
-            "the repository's appropriate focused tests in the workspace. Do not "
-            "modify tracked files.\n"
-            "- Before publishing anything, read the PR's existing reviews and "
+            + checks
+            + "- Before publishing anything, read the PR's existing reviews and "
             "comments on GitHub. If this account has already published a review on "
             f"`{sha}` and no one else has commented since that review, do NOT "
             "publish a second review and do NOT start another review pass: another "
@@ -1423,5 +1461,5 @@ def run_scan(dispatcher):
 
 
 if __name__ == "__main__":
-    with AgentConversationDispatcher() as dispatcher:
+    with AgentConversationDispatcher(isolated_workspaces=True) as dispatcher:
         run_scan(dispatcher)

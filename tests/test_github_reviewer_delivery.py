@@ -40,6 +40,9 @@ def _reviewer(tmp_path, monkeypatch):
     run.token_name = "FACTORY_GITHUB_REVIEWER_TOKEN"
     run.github_login = "all-hands-bot"
     run.dispatcher = Mock()
+    # Default to a same-repository head by an author with write access. The
+    # trust tests replace this with the real check.
+    run._trusted_head = lambda pr: True
     # Default to a head with no reported check runs or workflow runs, which the
     # gate reads as green. Gate-specific tests override these.
     run.check_runs = lambda sha: []
@@ -2319,6 +2322,7 @@ def _scan_reviewers(tmp_path, monkeypatch, repositories, *, max_new=None):
         run.token_name = "FACTORY_GITHUB_REVIEWER_TOKEN"
         run.github_login = "all-hands-bot"
         run.dispatcher = _DedupeDispatcher()
+        run._trusted_head = lambda pr: True
         run.check_runs = lambda sha: []
         run.workflow_runs = lambda sha: []
         reviewers.append(run)

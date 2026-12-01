@@ -132,6 +132,8 @@ def runner(kv):
         reviews.append(review)
         return review
     run.latest_label_event = lambda number: {"id": 1}
+    run._trusted_head = lambda pr: True
+    run.checkout_dir = "repo"
     run._finish_completed_review = lambda *args: True
     run.gh = gh
     run.gh_pages = lambda path: reviews
