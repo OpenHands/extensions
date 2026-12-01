@@ -93,6 +93,8 @@ def test_watchdog_requires_exact_acceptance_ci_and_current_base(
     }
     run.ci_passed = lambda sha: ci
     assert bool(run.merge(1, sha)) is merged
+    compare_calls = [call for call in calls if "/compare/" in call[1]]
+    assert compare_calls[-1][1] == f"/compare/{base_branch}...{sha}"
     if merged:
         assert calls[-1] == (
             "PUT",
