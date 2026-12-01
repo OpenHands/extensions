@@ -138,8 +138,7 @@ can instead use a configured label and re-apply it for another review.
 
 A pull request from a fork, or from an author without write access to the
 repository, is still reviewed, but that review never runs the pull request's
-code, reads repository guidance from the base branch, and comments instead of
-approving.
+code and reads repository guidance from the base branch.
 See [SKILL.md](SKILL.md#untrusted-heads).
 
 ## See Also

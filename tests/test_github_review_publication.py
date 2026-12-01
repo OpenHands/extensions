@@ -29,10 +29,10 @@ def artifact(**changes):
     ("inconclusive", "unknown", [], "COMMENT", "⏸ INCONCLUSIVE"),
 ])
 def test_derived_outcome(assessment, ready, findings, event, footer):
-    payload = publication.review_payload(artifact(code_assessment=assessment, merge_readiness=ready, findings=findings), "abc", False, "marker", True)
+    payload = publication.review_payload(artifact(code_assessment=assessment, merge_readiness=ready, findings=findings), "abc", False, "marker")
     assert payload["event"] == event
     assert payload["body"].endswith(footer)
-    assert publication.review_payload(artifact(), "abc", True, "marker", True)["event"] == "COMMENT"
+    assert publication.review_payload(artifact(), "abc", True, "marker")["event"] == "COMMENT"
 
 
 @pytest.mark.parametrize("changes", [
@@ -42,7 +42,7 @@ def test_derived_outcome(assessment, ready, findings, event, footer):
 ])
 def test_reject_contradictions(changes):
     with pytest.raises(ValueError):
-        publication.review_payload(artifact(**changes), "abc", False, "marker", True)
+        publication.review_payload(artifact(**changes), "abc", False, "marker")
 
 
 @pytest.fixture

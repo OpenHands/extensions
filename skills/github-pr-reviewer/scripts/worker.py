@@ -209,8 +209,8 @@ class PullRequestReviewer(GitHubRepository):
     def _trusted_head(self, pr):
         """Whether the head is a branch of this repository by an author with write access.
 
-        An untrusted head is reviewed without running its code and is never
-        approved.
+        An untrusted head is reviewed without running its code, with guidance
+        from the base branch.
         """
         head_repo = ((pr.get("head") or {}).get("repo") or {}).get("full_name") or ""
         login = (pr.get("user") or {}).get("login") or ""

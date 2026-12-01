@@ -61,8 +61,7 @@ DEFAULT_OPENHANDS_URL = "http://localhost:8000"
 # eligible pull request at once.
 MAX_NEW_PER_RUN = 2
 # Repository permissions that make a pull request author trusted. The review
-# runs a trusted head's tests; any other head is read, never run, and is never
-# approved.
+# runs a trusted head's tests; any other head is read and never run.
 TRUSTED_AUTHOR_PERMISSIONS = frozenset({"admin", "maintain", "write"})
 # The subdirectory of a review conversation's working directory that holds the
 # pull request's files. The agent runtime loads plugins, hooks and skills from
@@ -917,11 +916,6 @@ def _build_review_prompt(
             "`CONTRIBUTING.md`, `CLAUDE.md`, `.cursorrules`, and any review or coding-guideline docs. "
             "Apply that guidance to your review.\n"
         )
-        publish_event = (
-            "`commit_id` equal to the Head SHA above. Always use `event: COMMENT`, even when "
-            "there are no material findings: a maintainer approves an untrusted head. Never use "
-            "`APPROVE` or `REQUEST_CHANGES`.\n"
-        )
     else:
         guidance = (
             "3. Before reviewing, you MUST read the repository's own guidance to understand the repo first.\n"
@@ -929,11 +923,6 @@ def _build_review_prompt(
             "changed files), plus other relevant docs when present - e.g. `CONTRIBUTING.md`, "
             "`CLAUDE.md`, `.cursorrules`, and any review or coding-guideline docs. Apply that "
             "guidance to your review.\n"
-        )
-        publish_event = (
-            "`commit_id` equal to the Head SHA above. Use `event: APPROVE` when there are "
-            "no material findings; otherwise use `event: COMMENT`. Never use "
-            "`REQUEST_CHANGES`.\n"
         )
     run_marker = (
         " On the next line put this hidden marker, copied exactly: "
@@ -1017,7 +1006,9 @@ def _build_review_prompt(
         "(backend, API, CLI, script) that follows the existing requirement of the real command and "
         "its observed output, continues to step 8.\n"
         f"8. Publish one review with `POST /repos/{repo}/pulls/{number}/reviews`, using "
-        f"{publish_event}"
+        "`commit_id` equal to the Head SHA above. Use `event: APPROVE` when there are "
+        "no material findings; otherwise use `event: COMMENT`. Never use "
+        "`REQUEST_CHANGES`.\n"
         "   The native GitHub review is the only result channel. Do not create commit "
         "statuses or Checks, post a separate issue comment, change labels, request "
         "reviewers, or merge. The deterministic automation owns trigger completion "

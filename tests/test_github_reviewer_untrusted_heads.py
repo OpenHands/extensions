@@ -1,4 +1,4 @@
-"""A fork head, or one whose author lacks write access, is reviewed but never run or approved."""
+"""A fork head, or one whose author lacks write access, is reviewed but never run."""
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,7 +9,7 @@ from uuid import UUID
 import pytest
 
 from agent_conversation import AgentConversationDispatcher
-from test_github_review_publication import artifact, publication
+from test_github_review_publication import publication
 from test_github_reviewer_delivery import (
     _reviewer,
     _run_scan,
@@ -107,7 +107,6 @@ def test_unrequested_scan_reviews_a_fork_head_without_running_it(tmp_path, monke
     [prompt] = one.dispatcher.prompts
     assert "UNTRUSTED HEAD" in prompt
     assert "Do not run, build, install, or test" in prompt
-    assert "Always use `event: COMMENT`" in prompt
 
 
 def _labeled_prompt(tmp_path, monkeypatch, head_repo):
@@ -125,34 +124,25 @@ def _labeled_prompt(tmp_path, monkeypatch, head_repo):
     return run.dispatcher.deliver.call_args.kwargs["prompt"]("conversation")
 
 
-def test_labeled_fork_head_gets_a_comment_review_that_runs_nothing(tmp_path, monkeypatch):
+def test_labeled_fork_head_gets_a_review_that_runs_nothing(tmp_path, monkeypatch):
     prompt = _labeled_prompt(tmp_path, monkeypatch, "someone/fork")
 
     assert "UNTRUSTED HEAD" in prompt
     assert "Read the guidance from the base branch `main`" in prompt
     assert "Do not run, build, install, or test" in prompt
     assert "run the repository's appropriate focused tests" not in prompt
-    assert "Always use `event: COMMENT`" in prompt
-    assert "Use `event: APPROVE`" not in prompt
+    assert "Use `event: APPROVE` when there are no material findings" in prompt
     assert "`git init repo`" in prompt
     assert "never in the working directory itself" in prompt
 
 
-def test_labeled_trusted_head_keeps_tests_and_approval(tmp_path, monkeypatch):
+def test_labeled_trusted_head_keeps_its_tests(tmp_path, monkeypatch):
     prompt = _labeled_prompt(tmp_path, monkeypatch, "owner/repo")
 
     assert "UNTRUSTED HEAD" not in prompt
     assert "run the repository's appropriate focused tests" in prompt
     assert "Use `event: APPROVE` when there are no material findings" in prompt
     assert "`git init repo`" in prompt
-
-
-def test_structured_publication_never_approves_an_untrusted_head():
-    payload = publication.review_payload(artifact(), "abc", False, "marker", False)
-
-    assert payload["event"] == "COMMENT"
-    # The verdict still reaches the maintainer handoff, which a human approves.
-    assert payload["body"].endswith("✅ APPROVED")
 
 
 def test_structured_prompt_for_an_untrusted_head_runs_nothing():

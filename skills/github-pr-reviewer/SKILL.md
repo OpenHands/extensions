@@ -156,9 +156,6 @@ or an author without write access - is untrusted:
   current-head GitHub Actions results are the test evidence.
 - Repository guidance (`AGENTS.md`, review guides) is read from the base
   branch; guidance files the head adds or changes are material under review.
-- The review is published with `event: COMMENT`, never `APPROVE`, keeping its
-  verdict line so the maintainer handoff still runs. With
-  `structured_publication`, the worker enforces this.
 
 Every review conversation also starts in an empty working directory of its own
 and checks the pull request out into its `repo/` subdirectory. The agent runtime

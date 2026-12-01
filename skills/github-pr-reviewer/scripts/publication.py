@@ -10,7 +10,7 @@ from agent_conversation import ReviewCoordination
 FIELDS = {"head_sha", "code_assessment", "merge_readiness", "summary", "findings", "evidence"}
 
 
-def review_payload(raw, head, self_author, marker, trusted):
+def review_payload(raw, head, self_author, marker):
     artifact = json.loads(raw)
     if not isinstance(artifact, dict) or set(artifact) != FIELDS:
         raise ValueError("Expected exactly the structured review fields")
@@ -36,8 +36,7 @@ def review_payload(raw, head, self_author, marker, trusted):
     if readiness == "ready" and assessment != "clean":
         raise ValueError("Only clean code can be merge ready")
     approved = assessment == "clean" and readiness == "ready"
-    # A maintainer, not the bot, approves an untrusted head.
-    event = "APPROVE" if approved and not self_author and trusted else "COMMENT"
+    event = "APPROVE" if approved and not self_author else "COMMENT"
     verdict = "✅ APPROVED" if approved else (
         "🔄 CHANGES REQUESTED" if assessment == "material_findings" else "⏸ INCONCLUSIVE"
     )
@@ -151,13 +150,7 @@ class StructuredReviews:
                 return result
             marker = f"<!-- openhands-review-work:{current} -->"
             try:
-                payload = review_payload(
-                    raw,
-                    head,
-                    (pr.get("user") or {}).get("login", "").lower() == run.github_login.lower(),
-                    marker,
-                    run._trusted_head(pr),
-                )
+                payload = review_payload(raw, head, (pr.get("user") or {}).get("login", "").lower() == run.github_login.lower(), marker)
             except (ValueError, TypeError) as exc:
                 lease.save(status="invalid", error=str(exc), retired=list(dict.fromkeys([*record.get("retired", []), current])))
                 raise
