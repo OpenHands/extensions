@@ -390,6 +390,7 @@ def test_create_conversation_uses_sdk_project_skill_loader(tmp_path, monkeypatch
         "api_key": "test-key",
         "base_url": "",
         "use_sub_agents": False,
+        "base_repo_dir": "",
     }
 
     conversation = module.create_conversation(config, secrets={})

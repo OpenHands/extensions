@@ -194,8 +194,8 @@ Create a `review-this` label for manual review triggers:
 
 PR reviews are automatically triggered when:
 
-1. A new non-draft PR is opened (by non-first-time contributors)
-2. A draft PR is marked as ready for review
+1. A new non-draft PR is opened by an owner, member, or collaborator
+2. A draft PR by an owner, member, or collaborator is marked as ready for review
 3. The `review-this` label is added
 4. `openhands-agent` or `all-hands-bot` is requested as a reviewer
 
@@ -366,7 +366,7 @@ Also update any `sdk-repo` and `sdk-version` inputs to `extensions-repo` and `ex
 ### Review Not Triggered
 
 1. Check that the workflow file is in `.github/workflows/`
-2. Verify the PR author association (first-time contributors need manual trigger)
+2. Verify the PR author association (PRs from anyone other than owners, members, and collaborators need a manual trigger)
 3. Ensure secrets are configured correctly
 
 ### Review Comments Not Appearing
@@ -387,8 +387,12 @@ If you see rate limit errors:
 - Keeps GitHub Actions caching disabled in privileged review workflows to avoid cache-poisoning pivots from prompt injection
 - Wraps PR text (title, head branch, description, discussion, file names, patches) in per-run nonce markers in the review prompt; the markers label that text but do not stop the model from following instructions in it
 - For lower-trust or comment-only smoke-test setups, prefer `pull_request` to reduce privilege by default
-- Only triggers for trusted contributors or when maintainers add labels/reviewers
-- PR code is checked out explicitly; secrets are not exposed to PR code
+- Only triggers automatically for owners, members, and collaborators; anyone else's PR needs a maintainer to add the label or request the reviewer
+- Checks out the exact head commit the event names, so a branch pushed after a maintainer's trigger is not reviewed
+- Runs the review conversation in an empty workspace with the PR checkout in a subdirectory, so project plugins, hooks, MCP servers, and skills in the PR are never loaded; repository guidance is read from a base-branch checkout
+- Runs `uv` outside the PR checkout with `--no-config`, so the PR cannot change the package index or the Python interpreter
+- Passes the LLM API key and GitHub token to the review script as files it deletes after reading; the LLM API key never reaches the agent's shell. The GitHub token does, because the agent posts the review with `gh`, so prefer a token scoped to this repository's pull requests
+- The agent is instructed not to run the PR's code, tests, or build commands
 - Credentials are not persisted during checkout
 
 ## Contributing

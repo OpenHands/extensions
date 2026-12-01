@@ -124,15 +124,40 @@ runs:
               ref: ${{ inputs.extensions-version }}
               path: extensions
 
+        # Pin the exact head the event names: a branch ref can move after a
+        # maintainer approves a run with the review-this label.
         - name: Checkout PR repository
           uses: actions/checkout@v4
           with:
               repository: ${{ github.event.pull_request.head.repo.full_name }}
-              ref: ${{ github.event.pull_request.head.ref }}
+              ref: ${{ github.event.pull_request.head.sha }}
               fetch-depth: 0
               persist-credentials: false
               path: pr-repo
               submodules: recursive
+
+        - name: Checkout base branch for repository guidance
+          uses: actions/checkout@v4
+          with:
+              repository: ${{ github.repository }}
+              ref: ${{ github.event.pull_request.base.sha }}
+              fetch-depth: 1
+              persist-credentials: false
+              path: pr-review-base
+
+        # The review conversation runs in an empty directory outside the
+        # checkouts. The SDK loads project plugins (hooks, MCP servers) and
+        # skills from the workspace root and its enclosing git repository, so
+        # the PR files must sit in a subdirectory, never at that root.
+        - name: Prepare review workspace
+          shell: bash
+          env:
+              REVIEW_WORKSPACE: ${{ runner.temp }}/pr-review-workspace
+          run: |
+              rm -rf "$REVIEW_WORKSPACE"
+              mkdir -p "$REVIEW_WORKSPACE"
+              mv "$GITHUB_WORKSPACE/pr-repo" "$REVIEW_WORKSPACE/pr-repo"
+              mv "$GITHUB_WORKSPACE/pr-review-base" "$REVIEW_WORKSPACE/base-repo"
 
         - name: Set up Python
           uses: actions/setup-python@v5
@@ -249,6 +274,22 @@ runs:
                 echo "Warning: Failed to delete preflight review (ID: ${REVIEW_ID}). This is cosmetic and won't affect the workflow."
               fi
 
+        # Credentials reach the review script as files it deletes after reading,
+        # not through the step environment: commands the agent runs can read
+        # the initial environment of the shell and uv processes above them.
+        - name: Stage review credentials
+          shell: bash
+          env:
+              CREDENTIALS_DIR: ${{ runner.temp }}/pr-review-credentials
+              LLM_API_KEY: ${{ inputs.llm-api-key }}
+              GITHUB_TOKEN: ${{ inputs.github-token }}
+          run: |
+              umask 077
+              rm -rf "$CREDENTIALS_DIR"
+              mkdir "$CREDENTIALS_DIR"
+              printf '%s' "$LLM_API_KEY" > "$CREDENTIALS_DIR/LLM_API_KEY"
+              printf '%s' "$GITHUB_TOKEN" > "$CREDENTIALS_DIR/GITHUB_TOKEN"
+
         - name: Run PR review
           shell: bash
           env:
@@ -269,19 +310,30 @@ runs:
               REVIEW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
               USE_SUB_AGENTS: ${{ inputs.use-sub-agents }}
               LOAD_PUBLIC_SKILLS: ${{ inputs.load-public-skills }}
-              LLM_API_KEY: ${{ inputs.llm-api-key }}
-              GITHUB_TOKEN: ${{ inputs.github-token }}
               LMNR_PROJECT_API_KEY: ${{ inputs.lmnr-api-key }}
+              PR_REVIEW_CREDENTIALS_DIR: ${{ runner.temp }}/pr-review-credentials
+              PR_REVIEW_OUTPUT_DIR: ${{ runner.temp }}/pr-review-output
+              PR_REPO_DIR: pr-repo
+              PR_BASE_REPO_DIR: base-repo
               PR_NUMBER: ${{ github.event.pull_request.number }}
               PR_TITLE: ${{ github.event.pull_request.title }}
               PR_BODY: ${{ github.event.pull_request.body }}
               PR_BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
               PR_HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
               REPO_NAME: ${{ github.repository }}
+          # uv runs outside the PR checkout with --no-config, so a uv.toml,
+          # [tool.uv] table, or committed .venv in the PR cannot change the
+          # package index or the interpreter.
           run: |
-              cd pr-repo
-              uv run --no-project --with "$OPENHANDS_SDK_PACKAGE" --with openhands-tools --with lmnr \
-                python ../extensions/plugins/pr-review/scripts/agent_script.py
+              mkdir -p "$PR_REVIEW_OUTPUT_DIR"
+              cd "$RUNNER_TEMP/pr-review-workspace"
+              uv run --no-config --no-project --with "$OPENHANDS_SDK_PACKAGE" --with openhands-tools --with lmnr \
+                python "$GITHUB_WORKSPACE/extensions/plugins/pr-review/scripts/agent_script.py"
+
+        - name: Remove staged credentials
+          if: always()
+          shell: bash
+          run: rm -rf "$RUNNER_TEMP/pr-review-credentials"
 
         - name: Upload logs as artifact
           uses: actions/upload-artifact@v4
@@ -298,6 +350,6 @@ runs:
           if: success()
           with:
               name: pr-review-trace-${{ github.event.pull_request.number }}
-              path: pr-repo/laminar_trace_info.json
+              path: ${{ runner.temp }}/pr-review-output/laminar_trace_info.json
               retention-days: 30
               if-no-files-found: ignore

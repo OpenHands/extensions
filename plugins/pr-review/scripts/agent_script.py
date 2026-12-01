@@ -50,6 +50,18 @@ Environment Variables:
         findings into a single GitHub PR review.
     LOAD_PUBLIC_SKILLS: Whether to load the public skills repository
         ('true'/'false', default: 'true')
+    PR_REVIEW_CREDENTIALS_DIR: Optional directory holding LLM_API_KEY and
+        GITHUB_TOKEN as files. Each file is read and deleted at startup and
+        takes precedence over the environment variable of the same name.
+    PR_REPO_DIR: Optional directory, relative to the working directory, that
+        holds the PR head checkout. When set, the working directory is the
+        conversation workspace and the checkout stays out of its root, so the
+        SDK does not load plugins, hooks, MCP servers, or skills from PR files.
+    PR_BASE_REPO_DIR: Optional directory, relative to the working directory,
+        that holds a base-branch checkout. Project skills and repository
+        guidance are loaded from it instead of from the PR head.
+    PR_REVIEW_OUTPUT_DIR: Directory for laminar_trace_info.json
+        (default: the working directory)
 
 For setup instructions, usage examples, and GitHub Actions integration,
 see README.md in this directory.
@@ -232,6 +244,23 @@ def _get_required_env(name: str) -> str:
     if not value:
         raise ValueError(f"{name} environment variable is required")
     return value
+
+
+def _take_credential(name: str) -> str | None:
+    """Return a credential, preferring the file staged by action.yml.
+
+    The action stages credentials as files so that the shell and uv processes
+    that start this script never hold them in their environment: a command the
+    agent runs can read an ancestor's initial environment from /proc.
+    """
+    directory = os.getenv("PR_REVIEW_CREDENTIALS_DIR")
+    if directory:
+        path = Path(directory) / name
+        if path.is_file():
+            value = path.read_text()
+            path.unlink()
+            return value or None
+    return os.getenv(name) or None
 
 
 def _get_bool_env(name: str, default: bool = False) -> bool:
@@ -993,6 +1022,14 @@ def validate_environment() -> dict[str, Any]:
     Raises:
         SystemExit if required variables are missing
     """
+    github_token = _take_credential("GITHUB_TOKEN")
+    if github_token:
+        # The agent posts the review with `gh`, which reads this variable.
+        os.environ["GITHUB_TOKEN"] = github_token
+    # The LLM client receives the key directly; no subprocess needs it.
+    api_key = _take_credential("LLM_API_KEY")
+    os.environ.pop("LLM_API_KEY", None)
+
     required_vars = [
         "GITHUB_TOKEN",
         "PR_NUMBER",
@@ -1011,7 +1048,6 @@ def validate_environment() -> dict[str, Any]:
         logger.error("AGENT_KIND must be 'openhands' or 'acp'")
         sys.exit(1)
 
-    api_key = os.getenv("LLM_API_KEY")
     if agent_kind == "openhands" and not api_key:
         logger.error(
             "LLM_API_KEY is required when AGENT_KIND is 'openhands'"
@@ -1041,7 +1077,7 @@ def validate_environment() -> dict[str, Any]:
         "acp_command": os.getenv("ACP_COMMAND", ""),
         "acp_prompt_timeout": acp_prompt_timeout,
         "api_key": api_key,
-        "github_token": os.getenv("GITHUB_TOKEN"),
+        "github_token": github_token,
         "model": os.getenv("LLM_MODEL", "anthropic/claude-sonnet-4-5-20250929"),
         "base_url": os.getenv("LLM_BASE_URL"),
         "require_evidence": _get_bool_env("REQUIRE_EVIDENCE"),
@@ -1050,6 +1086,9 @@ def validate_environment() -> dict[str, Any]:
         "review_run_url": os.getenv("REVIEW_RUN_URL", ""),
         "use_sub_agents": use_sub_agents,
         "load_public_skills": _get_bool_env("LOAD_PUBLIC_SKILLS", default=True),
+        "repo_dir": os.getenv("PR_REPO_DIR", ""),
+        "base_repo_dir": os.getenv("PR_BASE_REPO_DIR", ""),
+        "output_dir": os.getenv("PR_REVIEW_OUTPUT_DIR", "."),
         "pr_info": {
             "number": os.getenv("PR_NUMBER"),
             "title": os.getenv("PR_TITLE"),
@@ -1061,7 +1100,9 @@ def validate_environment() -> dict[str, Any]:
     }
 
 
-def fetch_pr_context(pr_number: str) -> tuple[str, str, str, str]:
+def fetch_pr_context(
+    pr_number: str, repo_dir: Path | None = None
+) -> tuple[str, str, str, str]:
     """Fetch PR manifest, patches, commit SHA, and review context.
 
     Returns:
@@ -1075,7 +1116,7 @@ def fetch_pr_context(pr_number: str) -> tuple[str, str, str, str]:
         f"patches {len(patches)} chars"
     )
 
-    commit_id = get_head_commit_sha()
+    commit_id = get_head_commit_sha(repo_dir)
     logger.info(f"HEAD commit SHA: {commit_id}")
 
     review_context = get_pr_review_context(pr_number)
@@ -1148,9 +1189,9 @@ def create_conversation(
     Returns:
         Configured Conversation instance
     """
-    # Load project-specific skills from the workspace
     cwd = os.getcwd()
-    project_skills = load_project_skills(cwd)
+    guidance_dir = Path(cwd) / config["base_repo_dir"]
+    project_skills = load_project_skills(guidance_dir)
     logger.info(
         f"Loaded {len(project_skills)} project skills: "
         f"{[s.name for s in project_skills]}"
@@ -1283,12 +1324,16 @@ def save_trace_context(
     pr_info: dict[str, Any],
     commit_id: str,
     model: str,
+    output_dir: str = ".",
 ) -> None:
     """Capture and store Laminar trace context for evaluation.
 
     Saves trace info to file for GitHub artifact upload, enabling
     the evaluation workflow to continue the trace.
     """
+    trace_path = Path(output_dir) / "laminar_trace_info.json"
+    trace_path.unlink(missing_ok=True)
+
     trace_id = Laminar.get_trace_id()
     laminar_span_context = Laminar.get_laminar_span_context()
     span_context = (
@@ -1324,7 +1369,7 @@ def save_trace_context(
         "commit_id": commit_id,
         "model": model,
     }
-    with open("laminar_trace_info.json", "w") as f:
+    with open(trace_path, "w") as f:
         json.dump(trace_data, f, indent=2)
 
     logger.info(f"Laminar trace ID: {trace_id}")
@@ -1356,8 +1401,9 @@ def main():
     logger.info(f"Agent kind: {config['agent_kind']}")
 
     try:
+        repo_dir = Path(config["repo_dir"]) if config["repo_dir"] else None
         manifest, patches, commit_id, review_context = fetch_pr_context(
-            pr_info["number"]
+            pr_info["number"], repo_dir
         )
 
         skill_trigger = "/codereview"
@@ -1380,11 +1426,13 @@ def main():
             review_run_url=config["review_run_url"],
             use_sub_agents=use_sub_agents,
             require_pinned_actions=require_pinned_actions,
+            repo_dir=config["repo_dir"],
+            base_repo_dir=config["base_repo_dir"],
         )
 
+        # LLM_API_KEY is deliberately not registered: the terminal exports a
+        # registered secret into the agent's shell when a command names it.
         secrets = {}
-        if config["api_key"]:
-            secrets["LLM_API_KEY"] = config["api_key"]
         if config["github_token"]:
             secrets["GITHUB_TOKEN"] = config["github_token"]
 
@@ -1392,7 +1440,9 @@ def main():
         conversation = run_review(conversation, prompt)
 
         log_cost_summary(conversation)
-        save_trace_context(pr_info, commit_id, config["model"])
+        save_trace_context(
+            pr_info, commit_id, config["model"], config["output_dir"]
+        )
 
         logger.info("PR review completed successfully")
 
