@@ -137,9 +137,9 @@ can instead use a configured label and re-apply it for another review.
 ## Untrusted heads
 
 A pull request from a fork, or from an author without write access to the
-repository, is reviewed only when `all-hands-bot` is requested or the trigger
-label is applied. That review never runs the pull request's code, reads
-repository guidance from the base branch, and comments instead of approving.
+repository, is still reviewed, but that review never runs the pull request's
+code, reads repository guidance from the base branch, and comments instead of
+approving.
 See [SKILL.md](SKILL.md#untrusted-heads).
 
 ## See Also

@@ -150,11 +150,10 @@ A head is trusted when it is a branch of the reviewed repository and its author
 has `write`, `maintain`, or `admin` permission there. Any other head - a fork,
 or an author without write access - is untrusted:
 
-- The scheduled scan never reviews it on its own. Only an explicit
-  `all-hands-bot` review request or the trigger label starts its review.
-- Its review reads the code without running it: no tests, builds, installs, or
-  scripts from the head. The current-head GitHub Actions results are the test
-  evidence.
+- It is reviewed like any other head - by the scheduled scan once its
+  required checks pass, or on request - but the review reads the code without
+  running it: no tests, builds, installs, or scripts from the head. The
+  current-head GitHub Actions results are the test evidence.
 - Repository guidance (`AGENTS.md`, review guides) is read from the base
   branch; guidance files the head adds or changes are material under review.
 - The review is published with `event: COMMENT`, never `APPROVE`, keeping its

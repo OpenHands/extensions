@@ -1,4 +1,4 @@
-"""A fork head, or one whose author lacks write access, is never run or approved."""
+"""A fork head, or one whose author lacks write access, is reviewed but never run or approved."""
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -70,9 +70,9 @@ def test_unreadable_author_permission_is_untrusted(tmp_path, monkeypatch):
     assert run._trusted_head(_pr()) is False
 
 
-@pytest.mark.parametrize(("permission", "reviewed"), [("write", True), ("read", False)])
-def test_unrequested_scan_reviews_only_trusted_heads(
-    tmp_path, monkeypatch, permission, reviewed
+@pytest.mark.parametrize(("permission", "trusted"), [("write", True), ("read", False)])
+def test_unrequested_scan_reviews_every_head_and_restricts_untrusted_ones(
+    tmp_path, monkeypatch, permission, trusted
 ):
     module, (one,) = _scan_reviewers(tmp_path, monkeypatch, ["owner/one"])
     _real_trust(one)
@@ -88,11 +88,13 @@ def test_unrequested_scan_reviews_only_trusted_heads(
 
     _run_scan(module, [one])
 
-    expected = {"101:pr:5": "scan:owner/one:5:head-5"} if reviewed else {}
-    assert one.dispatcher.seen == expected
+    assert one.dispatcher.seen == {"101:pr:5": "scan:owner/one:5:head-5"}
+    [prompt] = one.dispatcher.prompts
+    assert ("UNTRUSTED HEAD" in prompt) is not trusted
+    assert ("run the repository's appropriate focused tests" in prompt) is trusted
 
 
-def test_unrequested_scan_skips_a_fork_head(tmp_path, monkeypatch):
+def test_unrequested_scan_reviews_a_fork_head_without_running_it(tmp_path, monkeypatch):
     module, (one,) = _scan_reviewers(tmp_path, monkeypatch, ["owner/one"])
     _real_trust(one)
     fork = _unrequested_pr(5, "head-5")
@@ -101,7 +103,11 @@ def test_unrequested_scan_skips_a_fork_head(tmp_path, monkeypatch):
 
     _run_scan(module, [one])
 
-    assert one.dispatcher.seen == {}
+    assert one.dispatcher.seen == {"101:pr:5": "scan:owner/one:5:head-5"}
+    [prompt] = one.dispatcher.prompts
+    assert "UNTRUSTED HEAD" in prompt
+    assert "Do not run, build, install, or test" in prompt
+    assert "Always use `event: COMMENT`" in prompt
 
 
 def _labeled_prompt(tmp_path, monkeypatch, head_repo):
