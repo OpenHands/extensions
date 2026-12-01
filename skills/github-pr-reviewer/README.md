@@ -134,6 +134,14 @@ After setup, request the configured bot on a pull request to queue a review. To
 request another review later, request the bot again. Scheduled installations
 can instead use a configured label and re-apply it for another review.
 
+## Untrusted heads
+
+A pull request from a fork, or from an author without write access to the
+repository, is reviewed only when `all-hands-bot` is requested or the trigger
+label is applied. That review never runs the pull request's code, reads
+repository guidance from the base branch, and comments instead of approving.
+See [SKILL.md](SKILL.md#untrusted-heads).
+
 ## See Also
 
 - [SKILL.md](SKILL.md) - Full setup workflow reference

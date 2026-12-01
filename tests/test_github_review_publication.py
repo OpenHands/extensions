@@ -29,10 +29,10 @@ def artifact(**changes):
     ("inconclusive", "unknown", [], "COMMENT", "⏸ INCONCLUSIVE"),
 ])
 def test_derived_outcome(assessment, ready, findings, event, footer):
-    payload = publication.review_payload(artifact(code_assessment=assessment, merge_readiness=ready, findings=findings), "abc", False, "marker")
+    payload = publication.review_payload(artifact(code_assessment=assessment, merge_readiness=ready, findings=findings), "abc", False, "marker", True)
     assert payload["event"] == event
     assert payload["body"].endswith(footer)
-    assert publication.review_payload(artifact(), "abc", True, "marker")["event"] == "COMMENT"
+    assert publication.review_payload(artifact(), "abc", True, "marker", True)["event"] == "COMMENT"
 
 
 @pytest.mark.parametrize("changes", [
@@ -42,7 +42,7 @@ def test_derived_outcome(assessment, ready, findings, event, footer):
 ])
 def test_reject_contradictions(changes):
     with pytest.raises(ValueError):
-        publication.review_payload(artifact(**changes), "abc", False, "marker")
+        publication.review_payload(artifact(**changes), "abc", False, "marker", True)
 
 
 @pytest.fixture
@@ -132,6 +132,8 @@ def runner(kv):
         reviews.append(review)
         return review
     run.latest_label_event = lambda number: {"id": 1}
+    run._trusted_head = lambda pr: True
+    run.checkout_dir = "repo"
     run._finish_completed_review = lambda *args: True
     run.gh = gh
     run.gh_pages = lambda path: reviews
