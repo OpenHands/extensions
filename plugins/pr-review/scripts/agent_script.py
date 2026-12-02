@@ -50,9 +50,8 @@ Environment Variables:
         findings into a single GitHub PR review.
     LOAD_PUBLIC_SKILLS: Whether to load the public skills repository
         ('true'/'false', default: 'true')
-    PR_REVIEW_CREDENTIALS_DIR: Optional directory holding LLM_API_KEY and
-        GITHUB_TOKEN as files. Each file is read and deleted at startup and
-        takes precedence over the environment variable of the same name.
+    LLM_API_KEY_FILE: Optional file holding the LLM API key. It is read and
+        deleted at startup and takes precedence over LLM_API_KEY.
     PR_REPO_DIR: Optional directory, relative to the working directory, that
         holds the PR head checkout. When set, the working directory is the
         conversation workspace and the checkout stays out of its root, so the
@@ -246,21 +245,19 @@ def _get_required_env(name: str) -> str:
     return value
 
 
-def _take_credential(name: str) -> str | None:
-    """Return a credential, preferring the file staged by action.yml.
+def _take_llm_api_key() -> str | None:
+    """Return the LLM API key, preferring the file staged by action.yml.
 
-    The action stages credentials as files so that the shell and uv processes
-    that start this script never hold them in their environment: a command the
+    The action stages the key as a file so that the shell and uv processes
+    that start this script never hold it in their environment: a command the
     agent runs can read an ancestor's initial environment from /proc.
     """
-    directory = os.getenv("PR_REVIEW_CREDENTIALS_DIR")
-    if directory:
-        path = Path(directory) / name
-        if path.is_file():
-            value = path.read_text()
-            path.unlink()
-            return value or None
-    return os.getenv(name) or None
+    path = os.getenv("LLM_API_KEY_FILE")
+    if path and Path(path).is_file():
+        value = Path(path).read_text()
+        Path(path).unlink()
+        return value or None
+    return os.getenv("LLM_API_KEY") or None
 
 
 def _get_bool_env(name: str, default: bool = False) -> bool:
@@ -1022,12 +1019,8 @@ def validate_environment() -> dict[str, Any]:
     Raises:
         SystemExit if required variables are missing
     """
-    github_token = _take_credential("GITHUB_TOKEN")
-    if github_token:
-        # The agent posts the review with `gh`, which reads this variable.
-        os.environ["GITHUB_TOKEN"] = github_token
     # The LLM client receives the key directly; no subprocess needs it.
-    api_key = _take_credential("LLM_API_KEY")
+    api_key = _take_llm_api_key()
     os.environ.pop("LLM_API_KEY", None)
 
     required_vars = [
@@ -1077,7 +1070,7 @@ def validate_environment() -> dict[str, Any]:
         "acp_command": os.getenv("ACP_COMMAND", ""),
         "acp_prompt_timeout": acp_prompt_timeout,
         "api_key": api_key,
-        "github_token": github_token,
+        "github_token": os.getenv("GITHUB_TOKEN"),
         "model": os.getenv("LLM_MODEL", "anthropic/claude-sonnet-4-5-20250929"),
         "base_url": os.getenv("LLM_BASE_URL"),
         "require_evidence": _get_bool_env("REQUIRE_EVIDENCE"),

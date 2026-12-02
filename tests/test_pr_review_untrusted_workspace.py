@@ -122,26 +122,21 @@ def _set_required_env(monkeypatch):
         monkeypatch.setenv(name, value)
 
 
-def test_staged_credentials_are_deleted_and_llm_key_leaves_the_environment(
-    monkeypatch, tmp_path
-):
+def test_staged_llm_key_is_deleted_and_leaves_the_environment(monkeypatch, tmp_path):
     agent_script = _load_agent_script_module()
     _set_required_env(monkeypatch)
-    credentials = tmp_path / "credentials"
-    credentials.mkdir()
-    (credentials / "LLM_API_KEY").write_text("staged-llm-key")
-    (credentials / "GITHUB_TOKEN").write_text("staged-github-token")
-    monkeypatch.setenv("PR_REVIEW_CREDENTIALS_DIR", str(credentials))
+    key_file = tmp_path / "llm-api-key"
+    key_file.write_text("staged-llm-key")
+    monkeypatch.setenv("LLM_API_KEY_FILE", str(key_file))
     monkeypatch.setenv("LLM_API_KEY", "inherited-llm-key")
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setenv("GITHUB_TOKEN", "github-token")
 
     config = agent_script.validate_environment()
 
     assert config["api_key"] == "staged-llm-key"
-    assert config["github_token"] == "staged-github-token"
-    assert list(credentials.iterdir()) == []
+    assert config["github_token"] == "github-token"
+    assert not key_file.exists()
     assert "LLM_API_KEY" not in os.environ
-    assert os.environ["GITHUB_TOKEN"] == "staged-github-token"
 
 
 def test_llm_key_is_not_registered_as_a_conversation_secret(monkeypatch):
@@ -149,7 +144,7 @@ def test_llm_key_is_not_registered_as_a_conversation_secret(monkeypatch):
     _set_required_env(monkeypatch)
     monkeypatch.setenv("LLM_API_KEY", "llm-key")
     monkeypatch.setenv("GITHUB_TOKEN", "github-token")
-    monkeypatch.delenv("PR_REVIEW_CREDENTIALS_DIR", raising=False)
+    monkeypatch.delenv("LLM_API_KEY_FILE", raising=False)
     registered = {}
 
     def create_conversation(config, secrets):
@@ -180,7 +175,7 @@ def test_action_checks_out_the_exact_head_and_runs_uv_outside_it():
 
     assert checkout["with"]["ref"] == "${{ github.event.pull_request.head.sha }}"
     assert "LLM_API_KEY" not in run["env"]
-    assert "GITHUB_TOKEN" not in run["env"]
+    assert run["env"]["LLM_API_KEY_FILE"] == "${{ runner.temp }}/pr-review-llm-api-key"
     assert "cd pr-repo" not in run["run"]
     assert 'cd "$RUNNER_TEMP/pr-review-workspace"' in run["run"]
     assert "uv run --no-config --no-project" in run["run"]

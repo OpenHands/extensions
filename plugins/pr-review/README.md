@@ -391,7 +391,7 @@ If you see rate limit errors:
 - Checks out the exact head commit the event names, so a branch pushed after a maintainer's trigger is not reviewed
 - Runs the review conversation in an empty workspace with the PR checkout in a subdirectory, so project plugins, hooks, MCP servers, and skills in the PR are never loaded; repository guidance is read from a base-branch checkout
 - Runs `uv` outside the PR checkout with `--no-config`, so the PR cannot change the package index or the Python interpreter
-- Passes the LLM API key and GitHub token to the review script as files it deletes after reading; the LLM API key never reaches the agent's shell. The GitHub token does, because the agent posts the review with `gh`, so prefer a token scoped to this repository's pull requests
+- Passes the LLM API key to the review script as a file it deletes after reading, so the key never reaches the agent's shell. The GitHub token does, because the agent posts the review with `gh`, so prefer a token scoped to this repository's pull requests
 - The agent is instructed not to run the PR's code, tests, or build commands
 - Credentials are not persisted during checkout
 

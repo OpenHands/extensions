@@ -274,21 +274,19 @@ runs:
                 echo "Warning: Failed to delete preflight review (ID: ${REVIEW_ID}). This is cosmetic and won't affect the workflow."
               fi
 
-        # Credentials reach the review script as files it deletes after reading,
-        # not through the step environment: commands the agent runs can read
-        # the initial environment of the shell and uv processes above them.
-        - name: Stage review credentials
+        # The LLM key reaches the review script as a file it deletes after
+        # reading, not through the step environment: commands the agent runs
+        # can read the initial environment of the shell and uv processes above
+        # them. GITHUB_TOKEN stays in the environment because the agent posts
+        # the review with `gh`, which reads it.
+        - name: Stage LLM API key
           shell: bash
           env:
-              CREDENTIALS_DIR: ${{ runner.temp }}/pr-review-credentials
+              LLM_API_KEY_FILE: ${{ runner.temp }}/pr-review-llm-api-key
               LLM_API_KEY: ${{ inputs.llm-api-key }}
-              GITHUB_TOKEN: ${{ inputs.github-token }}
           run: |
               umask 077
-              rm -rf "$CREDENTIALS_DIR"
-              mkdir "$CREDENTIALS_DIR"
-              printf '%s' "$LLM_API_KEY" > "$CREDENTIALS_DIR/LLM_API_KEY"
-              printf '%s' "$GITHUB_TOKEN" > "$CREDENTIALS_DIR/GITHUB_TOKEN"
+              printf '%s' "$LLM_API_KEY" > "$LLM_API_KEY_FILE"
 
         - name: Run PR review
           shell: bash
@@ -310,8 +308,9 @@ runs:
               REVIEW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
               USE_SUB_AGENTS: ${{ inputs.use-sub-agents }}
               LOAD_PUBLIC_SKILLS: ${{ inputs.load-public-skills }}
+              LLM_API_KEY_FILE: ${{ runner.temp }}/pr-review-llm-api-key
+              GITHUB_TOKEN: ${{ inputs.github-token }}
               LMNR_PROJECT_API_KEY: ${{ inputs.lmnr-api-key }}
-              PR_REVIEW_CREDENTIALS_DIR: ${{ runner.temp }}/pr-review-credentials
               PR_REVIEW_OUTPUT_DIR: ${{ runner.temp }}/pr-review-output
               PR_REPO_DIR: pr-repo
               PR_BASE_REPO_DIR: base-repo
@@ -330,10 +329,10 @@ runs:
               uv run --no-config --no-project --with "$OPENHANDS_SDK_PACKAGE" --with openhands-tools --with lmnr \
                 python "$GITHUB_WORKSPACE/extensions/plugins/pr-review/scripts/agent_script.py"
 
-        - name: Remove staged credentials
+        - name: Remove staged LLM API key
           if: always()
           shell: bash
-          run: rm -rf "$RUNNER_TEMP/pr-review-credentials"
+          run: rm -f "$RUNNER_TEMP/pr-review-llm-api-key"
 
         - name: Upload logs as artifact
           uses: actions/upload-artifact@v4
