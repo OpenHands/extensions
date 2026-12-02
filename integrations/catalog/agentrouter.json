@@ -1,7 +1,7 @@
 {
   "id": "agentrouter",
   "name": "AgentRouter",
-  "description": "Search and scrape the web, find and enrich sales leads, check SEO rankings, analyze social posts, and generate images and videos with one AgentRouter account.",
+  "description": "Give your agent one wallet for web research, sales leads, SEO, social data, and media generation. It can check API pricing before each call and get a receipt afterward.",
   "categories": [
     "Search",
     "Research",
