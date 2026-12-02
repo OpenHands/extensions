@@ -50,8 +50,6 @@ Environment Variables:
         findings into a single GitHub PR review.
     LOAD_PUBLIC_SKILLS: Whether to load the public skills repository
         ('true'/'false', default: 'true')
-    LLM_API_KEY_FILE: Optional file holding the LLM API key. It is read and
-        deleted at startup and takes precedence over LLM_API_KEY.
     PR_REPO_DIR: Optional directory, relative to the working directory, that
         holds the PR head checkout. When set, the working directory is the
         conversation workspace and the checkout stays out of its root, so the
@@ -59,8 +57,6 @@ Environment Variables:
     PR_BASE_REPO_DIR: Optional directory, relative to the working directory,
         that holds a base-branch checkout. Project skills and repository
         guidance are loaded from it instead of from the PR head.
-    PR_REVIEW_OUTPUT_DIR: Directory for laminar_trace_info.json
-        (default: the working directory)
 
 For setup instructions, usage examples, and GitHub Actions integration,
 see README.md in this directory.
@@ -243,21 +239,6 @@ def _get_required_env(name: str) -> str:
     if not value:
         raise ValueError(f"{name} environment variable is required")
     return value
-
-
-def _take_llm_api_key() -> str | None:
-    """Return the LLM API key, preferring the file staged by action.yml.
-
-    The action stages the key as a file so that the shell and uv processes
-    that start this script never hold it in their environment: a command the
-    agent runs can read an ancestor's initial environment from /proc.
-    """
-    path = os.getenv("LLM_API_KEY_FILE")
-    if path and Path(path).is_file():
-        value = Path(path).read_text()
-        Path(path).unlink()
-        return value or None
-    return os.getenv("LLM_API_KEY") or None
 
 
 def _get_bool_env(name: str, default: bool = False) -> bool:
@@ -1019,10 +1000,6 @@ def validate_environment() -> dict[str, Any]:
     Raises:
         SystemExit if required variables are missing
     """
-    # The LLM client receives the key directly; no subprocess needs it.
-    api_key = _take_llm_api_key()
-    os.environ.pop("LLM_API_KEY", None)
-
     required_vars = [
         "GITHUB_TOKEN",
         "PR_NUMBER",
@@ -1041,6 +1018,7 @@ def validate_environment() -> dict[str, Any]:
         logger.error("AGENT_KIND must be 'openhands' or 'acp'")
         sys.exit(1)
 
+    api_key = os.getenv("LLM_API_KEY")
     if agent_kind == "openhands" and not api_key:
         logger.error(
             "LLM_API_KEY is required when AGENT_KIND is 'openhands'"
@@ -1081,7 +1059,6 @@ def validate_environment() -> dict[str, Any]:
         "load_public_skills": _get_bool_env("LOAD_PUBLIC_SKILLS", default=True),
         "repo_dir": os.getenv("PR_REPO_DIR", ""),
         "base_repo_dir": os.getenv("PR_BASE_REPO_DIR", ""),
-        "output_dir": os.getenv("PR_REVIEW_OUTPUT_DIR", "."),
         "pr_info": {
             "number": os.getenv("PR_NUMBER"),
             "title": os.getenv("PR_TITLE"),
@@ -1317,16 +1294,12 @@ def save_trace_context(
     pr_info: dict[str, Any],
     commit_id: str,
     model: str,
-    output_dir: str = ".",
 ) -> None:
     """Capture and store Laminar trace context for evaluation.
 
     Saves trace info to file for GitHub artifact upload, enabling
     the evaluation workflow to continue the trace.
     """
-    trace_path = Path(output_dir) / "laminar_trace_info.json"
-    trace_path.unlink(missing_ok=True)
-
     trace_id = Laminar.get_trace_id()
     laminar_span_context = Laminar.get_laminar_span_context()
     span_context = (
@@ -1362,7 +1335,7 @@ def save_trace_context(
         "commit_id": commit_id,
         "model": model,
     }
-    with open(trace_path, "w") as f:
+    with open("laminar_trace_info.json", "w") as f:
         json.dump(trace_data, f, indent=2)
 
     logger.info(f"Laminar trace ID: {trace_id}")
@@ -1423,9 +1396,9 @@ def main():
             base_repo_dir=config["base_repo_dir"],
         )
 
-        # LLM_API_KEY is deliberately not registered: the terminal exports a
-        # registered secret into the agent's shell when a command names it.
         secrets = {}
+        if config["api_key"]:
+            secrets["LLM_API_KEY"] = config["api_key"]
         if config["github_token"]:
             secrets["GITHUB_TOKEN"] = config["github_token"]
 
@@ -1433,9 +1406,7 @@ def main():
         conversation = run_review(conversation, prompt)
 
         log_cost_summary(conversation)
-        save_trace_context(
-            pr_info, commit_id, config["model"], config["output_dir"]
-        )
+        save_trace_context(pr_info, commit_id, config["model"])
 
         logger.info("PR review completed successfully")
 

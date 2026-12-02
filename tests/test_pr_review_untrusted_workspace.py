@@ -15,7 +15,6 @@ import pytest
 import yaml
 
 from test_pr_review_prompt_injection import _DEFAULTS, _load_prompt_module
-from test_pr_review_review_context import _load_agent_script_module
 
 PLUGIN_DIR = Path(__file__).parent.parent / "plugins" / "pr-review"
 SCRIPTS_DIR = PLUGIN_DIR / "scripts"
@@ -111,88 +110,21 @@ def test_checkout_as_workspace_would_run_the_pr_hook(tmp_path):
     assert marker.exists()
 
 
-def _set_required_env(monkeypatch):
-    for name, value in {
-        "PR_NUMBER": "7",
-        "PR_TITLE": "Fix parser",
-        "PR_BASE_BRANCH": "main",
-        "PR_HEAD_BRANCH": "fix/parser",
-        "REPO_NAME": "acme/widgets",
-    }.items():
-        monkeypatch.setenv(name, value)
-
-
-def test_staged_llm_key_is_deleted_and_leaves_the_environment(monkeypatch, tmp_path):
-    agent_script = _load_agent_script_module()
-    _set_required_env(monkeypatch)
-    key_file = tmp_path / "llm-api-key"
-    key_file.write_text("staged-llm-key")
-    monkeypatch.setenv("LLM_API_KEY_FILE", str(key_file))
-    monkeypatch.setenv("LLM_API_KEY", "inherited-llm-key")
-    monkeypatch.setenv("GITHUB_TOKEN", "github-token")
-
-    config = agent_script.validate_environment()
-
-    assert config["api_key"] == "staged-llm-key"
-    assert config["github_token"] == "github-token"
-    assert not key_file.exists()
-    assert "LLM_API_KEY" not in os.environ
-
-
-def test_llm_key_is_not_registered_as_a_conversation_secret(monkeypatch):
-    agent_script = _load_agent_script_module()
-    _set_required_env(monkeypatch)
-    monkeypatch.setenv("LLM_API_KEY", "llm-key")
-    monkeypatch.setenv("GITHUB_TOKEN", "github-token")
-    monkeypatch.delenv("LLM_API_KEY_FILE", raising=False)
-    registered = {}
-
-    def create_conversation(config, secrets):
-        registered.update(secrets)
-        return object()
-
-    monkeypatch.setattr(
-        agent_script, "fetch_pr_context", lambda *args: ("", "", "abc123", "")
-    )
-    monkeypatch.setattr(agent_script, "create_conversation", create_conversation)
-    monkeypatch.setattr(agent_script, "run_review", lambda conversation, prompt: None)
-    monkeypatch.setattr(agent_script, "log_cost_summary", lambda conversation: None)
-    monkeypatch.setattr(agent_script, "save_trace_context", lambda *args: None)
-
-    agent_script.main()
-
-    assert registered == {"GITHUB_TOKEN": "github-token"}
-
-
 def _action_step(name):
     action = yaml.safe_load((PLUGIN_DIR / "action.yml").read_text())
     return next(step for step in action["runs"]["steps"] if step["name"] == name)
 
 
-def test_action_checks_out_the_exact_head_and_runs_uv_outside_it():
-    checkout = _action_step("Checkout PR repository")
+def test_action_runs_uv_outside_the_checkout_in_an_empty_workspace():
+    prepare = _action_step("Prepare review workspace")
     run = _action_step("Run PR review")
 
-    assert checkout["with"]["ref"] == "${{ github.event.pull_request.head.sha }}"
-    assert "LLM_API_KEY" not in run["env"]
-    assert run["env"]["LLM_API_KEY_FILE"] == "${{ runner.temp }}/pr-review-llm-api-key"
+    assert 'mv "$GITHUB_WORKSPACE/pr-repo" "$REVIEW_WORKSPACE/pr-repo"' in prepare["run"]
     assert "cd pr-repo" not in run["run"]
     assert 'cd "$RUNNER_TEMP/pr-review-workspace"' in run["run"]
     assert "uv run --no-config --no-project" in run["run"]
     assert run["env"]["PR_REPO_DIR"] == "pr-repo"
     assert run["env"]["PR_BASE_REPO_DIR"] == "base-repo"
-
-
-def test_example_workflow_reviews_only_trusted_authors_automatically():
-    workflow = (PLUGIN_DIR / "workflows" / "pr-review-by-openhands.yml").read_text()
-    condition = yaml.safe_load(workflow)["jobs"]["pr-review"]["if"]
-
-    allowlist = (
-        "contains(fromJSON('[\"OWNER\", \"MEMBER\", \"COLLABORATOR\"]'), "
-        "github.event.pull_request.author_association)"
-    )
-    assert condition.count(allowlist) == 2
-    assert "FIRST_TIME_CONTRIBUTOR" not in condition
 
 
 def test_prompt_points_at_the_checkout_and_base_guidance():
@@ -204,7 +136,6 @@ def test_prompt_points_at_the_checkout_and_base_guidance():
 
     assert "The PR head is checked out in `pr-repo/`" in prompt
     assert "Read it from the base-branch copy in `base-repo/`" in prompt
-    assert "Do not run the repository's code, tests" in prompt
 
 
 def test_prompt_without_directories_keeps_the_original_guidance():

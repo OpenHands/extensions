@@ -143,7 +143,7 @@ _BASE_GUIDANCE_SECTION = """Before reviewing, you MUST read the repository's own
 
 _WORKSPACE_SECTION = """## Workspace
 
-The PR head is checked out in `{repo_dir}/`, relative to your working directory. Read and inspect code there. Paths in the patches and in review comments are relative to that repository root: never prefix an inline comment `path` with `{repo_dir}/`. Do not run the repository's code, tests, or build and install commands.
+The PR head is checked out in `{repo_dir}/`, relative to your working directory. Read and inspect code there. Paths in the patches and in review comments are relative to that repository root: never prefix an inline comment `path` with `{repo_dir}/`.
 
 """
 

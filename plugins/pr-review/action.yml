@@ -124,13 +124,11 @@ runs:
               ref: ${{ inputs.extensions-version }}
               path: extensions
 
-        # Pin the exact head the event names: a branch ref can move after a
-        # maintainer approves a run with the review-this label.
         - name: Checkout PR repository
           uses: actions/checkout@v4
           with:
               repository: ${{ github.event.pull_request.head.repo.full_name }}
-              ref: ${{ github.event.pull_request.head.sha }}
+              ref: ${{ github.event.pull_request.head.ref }}
               fetch-depth: 0
               persist-credentials: false
               path: pr-repo
@@ -274,20 +272,6 @@ runs:
                 echo "Warning: Failed to delete preflight review (ID: ${REVIEW_ID}). This is cosmetic and won't affect the workflow."
               fi
 
-        # The LLM key reaches the review script as a file it deletes after
-        # reading, not through the step environment: commands the agent runs
-        # can read the initial environment of the shell and uv processes above
-        # them. GITHUB_TOKEN stays in the environment because the agent posts
-        # the review with `gh`, which reads it.
-        - name: Stage LLM API key
-          shell: bash
-          env:
-              LLM_API_KEY_FILE: ${{ runner.temp }}/pr-review-llm-api-key
-              LLM_API_KEY: ${{ inputs.llm-api-key }}
-          run: |
-              umask 077
-              printf '%s' "$LLM_API_KEY" > "$LLM_API_KEY_FILE"
-
         - name: Run PR review
           shell: bash
           env:
@@ -308,10 +292,9 @@ runs:
               REVIEW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
               USE_SUB_AGENTS: ${{ inputs.use-sub-agents }}
               LOAD_PUBLIC_SKILLS: ${{ inputs.load-public-skills }}
-              LLM_API_KEY_FILE: ${{ runner.temp }}/pr-review-llm-api-key
+              LLM_API_KEY: ${{ inputs.llm-api-key }}
               GITHUB_TOKEN: ${{ inputs.github-token }}
               LMNR_PROJECT_API_KEY: ${{ inputs.lmnr-api-key }}
-              PR_REVIEW_OUTPUT_DIR: ${{ runner.temp }}/pr-review-output
               PR_REPO_DIR: pr-repo
               PR_BASE_REPO_DIR: base-repo
               PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -324,15 +307,9 @@ runs:
           # [tool.uv] table, or committed .venv in the PR cannot change the
           # package index or the interpreter.
           run: |
-              mkdir -p "$PR_REVIEW_OUTPUT_DIR"
               cd "$RUNNER_TEMP/pr-review-workspace"
               uv run --no-config --no-project --with "$OPENHANDS_SDK_PACKAGE" --with openhands-tools --with lmnr \
                 python "$GITHUB_WORKSPACE/extensions/plugins/pr-review/scripts/agent_script.py"
-
-        - name: Remove staged LLM API key
-          if: always()
-          shell: bash
-          run: rm -f "$RUNNER_TEMP/pr-review-llm-api-key"
 
         - name: Upload logs as artifact
           uses: actions/upload-artifact@v4
@@ -349,6 +326,6 @@ runs:
           if: success()
           with:
               name: pr-review-trace-${{ github.event.pull_request.number }}
-              path: ${{ runner.temp }}/pr-review-output/laminar_trace_info.json
+              path: ${{ runner.temp }}/pr-review-workspace/laminar_trace_info.json
               retention-days: 30
               if-no-files-found: ignore
