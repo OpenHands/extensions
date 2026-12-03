@@ -2,8 +2,8 @@
   "schema_version": 1,
   "name": "game-studio",
   "display_name": "Game Studio",
-  "version": "0.1.0",
-  "description": "Play the game the agent is building in a Game tab beside the chat, and send it feedback.",
+  "version": "0.2.0",
+  "description": "Describe a game and watch the agent build it, with the chat beside the live game, or play it in a Game tab beside the conversation.",
   "entrypoint": "extension.js",
   "contributes": {
     "pages": [
@@ -12,7 +12,7 @@
         "title": "Game Studio",
         "path": "/studio",
         "nav_label": "Game Studio",
-        "description": "Open a served HTML5 game by URL."
+        "description": "Build a game with the agent, its chat beside the live game."
       }
     ]
   }

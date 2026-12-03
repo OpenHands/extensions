@@ -2,11 +2,11 @@
 
 Instructions for building and changing a browser game that the user plays beside the chat in Agent Canvas.
 
-The agent builds an HTML5 game with [Phaser 3](https://phaser.io/) in `game/` at the workspace root and serves it with `game/serve.py` on port 12000. The [Game Studio App](../../apps/game-studio/README.md) shows that port in a **Game** tab: the sandbox's `WORKER_1` URL on OpenHands Cloud, `http://localhost:12000` on a local Agent Server. Its **Send feedback** box sends messages that start with `Game feedback from the Game tab:`, which the skill tells the agent to treat as change requests.
+The agent builds an HTML5 game with [Phaser 3](https://phaser.io/) in `game/` at the workspace root and serves it with `game/serve.py` on port 12000. The [Game Studio App](../../apps/game-studio/README.md) shows that port in a **Game** tab: the sandbox's `WORKER_1` URL on OpenHands Cloud, `http://localhost:12000` on a local Agent Server. Its **Send feedback** box sends messages that start with `Game feedback from the Game tab:`, which the skill tells the agent to treat as change requests. On a recent Agent Canvas the App's **Game Studio** page also starts a game: it sends `Make this game in Game Studio:` followed by the user's request, and shows the chat beside the game, which reloads as the agent edits files in `game/`. The skill therefore has the agent start the server right after copying the starter, before it writes the game, so the user sees the game grow.
 
 ## Triggers
 
-`game`, `phaser`, `space shooter`, `platformer`. Feedback messages from the Game tab start with "Game feedback", so they match the `game` trigger too.
+`game`, `phaser`, `space shooter`, `platformer`. Feedback messages from the Game tab start with "Game feedback" and requests from the Game Studio page with "Make this game in Game Studio", so they match the `game` trigger too.
 
 ## HTML5 starter
 

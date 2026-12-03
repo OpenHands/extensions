@@ -14,6 +14,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const MANIFEST = JSON.parse(readFileSync(join(here, "..", "canvas-extension.json"), "utf8"));
 const { document, Event } = parseHTML("<!doctype html><html><head></head><body></body></html>");
 globalThis.document = document;
+// The App creates events too; in a browser the global Event is the DOM's.
+globalThis.Event = Event;
 
 const { activate } = await import(join(here, "..", MANIFEST.entrypoint));
 
@@ -28,19 +30,26 @@ function deferred() {
   return { promise, resolve };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+// setImmediate, so tests that mock setTimeout can still let promises settle.
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-/** A Canvas host. `conversation: null` models a Canvas without host.conversation. */
+/**
+ * A Canvas host. `conversation: null` models a Canvas without host.conversation;
+ * `start` and `watch` add the studio members, `storage` adds host.storage.
+ */
 function makeHost({
   kind = "cloud",
   panels = true,
   previews = async () => [{ name: "WORKER_1", url: WORKER_1 }],
   send = async () => {},
-  conversation = { getPreviewUrls: previews, send },
+  start,
+  watch,
+  conversation = { getPreviewUrls: previews, send, start, watch },
+  storage,
 } = {}) {
   const pages = new Map();
   const conversationPanels = new Map();
-  const calls = { previews: [], send: [] };
+  const calls = { previews: [], send: [], start: [], watch: [], navigate: [] };
   const host = {
     apiVersion: "1",
     extension: { name: "game-studio", version: MANIFEST.version, resolvedRef: "test" },
@@ -50,7 +59,9 @@ function makeHost({
       pages.set(id, mount);
       return () => pages.delete(id);
     },
-    navigate() {},
+    navigate(path) {
+      calls.navigate.push(path);
+    },
     agentServer: { request: async () => ({}) },
   };
   if (panels) {
@@ -71,7 +82,20 @@ function makeHost({
         return conversation.send(id, text);
       }),
     };
+    if (conversation.start) {
+      host.conversation.start = (options) => {
+        calls.start.push(options);
+        return conversation.start(options);
+      };
+    }
+    if (conversation.watch) {
+      host.conversation.watch = (id, listener) => {
+        calls.watch.push(id);
+        return conversation.watch(id, listener);
+      };
+    }
   }
+  if (storage) host.storage = storage;
   return { host, pages, conversationPanels, calls };
 }
 
@@ -444,5 +468,611 @@ describe("lifecycle", () => {
     assert.deepEqual(navigations, ["/extensions/game-studio/studio"]);
     cleanup();
     assert.equal(container.childNodes.length, 0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The studio: host.conversation.start and .watch.
+
+const PAGE = "/extensions/game-studio/studio";
+const RELOAD_DELAY_MS = 1000;
+
+/** host.conversation.watch: tests push items with `emit`. */
+function makeWatch() {
+  const watchers = [];
+  return {
+    watchers,
+    watch(conversationId, listener) {
+      const watcher = { conversationId, listener, disposed: false };
+      watchers.push(watcher);
+      return () => {
+        watcher.disposed = true;
+      };
+    },
+    emit(...items) {
+      const watcher = watchers.at(-1);
+      for (const item of items) watcher.listener(item);
+    },
+  };
+}
+
+/** host.storage in memory, with the key rules of the contract. */
+function makeStorage({ entries = {}, failSet = null, failList = null } = {}) {
+  const data = new Map(Object.entries(entries));
+  const calls = { set: [] };
+  const checkKey = (key) => {
+    assert.match(key, /^[A-Za-z0-9._/-]{1,256}$/, `invalid key ${key}`);
+    const segments = key.split("/");
+    for (const [index, segment] of segments.entries()) {
+      assert.ok(segment && segment !== "." && segment !== "..", `bad segment in ${key}`);
+      assert.ok(segment.length <= 250, `segment over 250 characters in ${key}`);
+      if (index < segments.length - 1) assert.ok(!segment.endsWith(".json"), `inner .json segment in ${key}`);
+    }
+  };
+  return {
+    data,
+    calls,
+    async get(key) {
+      checkKey(key);
+      return data.has(key) ? structuredClone(data.get(key)) : null;
+    },
+    async set(key, value, options) {
+      checkKey(key);
+      calls.set.push([key, value, options]);
+      if (failSet) throw failSet;
+      data.set(key, structuredClone(value));
+    },
+    async delete(key) {
+      data.delete(key);
+    },
+    async list(prefix = "") {
+      if (failList) throw failList;
+      return [...data.keys()].filter((key) => key.startsWith(prefix));
+    },
+  };
+}
+
+/** Options for a Canvas with the studio members. */
+function studioHost({ conversationId = CONVERSATION, start, watch = makeWatch(), storage = makeStorage(), ...options } = {}) {
+  return {
+    watcher: watch,
+    storage,
+    options: {
+      start: start ?? (async () => ({ conversationId })),
+      watch: watch.watch,
+      storage: storage ?? undefined,
+      ...options,
+    },
+  };
+}
+
+/** Activates the App and mounts its page; `navigate` within the page remounts it like Canvas. */
+async function openStudio(hostOptions = {}, path = "") {
+  const fake = makeHost(hostOptions);
+  const dispose = activate(fake.host);
+  const container = document.createElement("div");
+  const navigations = [];
+  let cleanup = null;
+  const open = (to) => {
+    cleanup?.();
+    container.replaceChildren();
+    cleanup = fake.pages.get("studio")({ container, path: to, navigate });
+  };
+  function navigate(to) {
+    navigations.push(to);
+    assert.ok(to.startsWith(PAGE), `navigated outside the App: ${to}`);
+    open(decodeURIComponent(to.slice(PAGE.length).replace(/^\//, "")));
+  }
+  open(path);
+  await settle();
+  return { ...fake, dispose, container, navigations, open, close: () => cleanup(), view: studioUi(container) };
+}
+
+function studioUi(container) {
+  const q = (selector) => container.querySelector(selector);
+  const button = (label) => [...container.querySelectorAll("button")].find((node) => node.textContent === label);
+  const submit = (name, value) => {
+    if (value !== undefined) q(`textarea[name=${name}]`).value = value;
+    q(`textarea[name=${name}]`).parentNode.dispatchEvent(new Event("submit", { cancelable: true }));
+  };
+  return {
+    q,
+    button,
+    click: (label) => button(label).dispatchEvent(new Event("click")),
+    frame: () => q("iframe"),
+    request: () => q("textarea[name=request]"),
+    message: () => q("textarea[name=message]"),
+    status: () => q(".status")?.textContent,
+    chatStatus: () => q(".chat-status"),
+    items: () => [...container.querySelectorAll(".messages > li")].map((node) => `${node.className}: ${node.textContent}`),
+    games: () => [...container.querySelectorAll(".games button")].map((node) => node.textContent),
+    listNote: () => q(".start > .note").textContent,
+    autoReload: () => q("input[name=auto-reload]"),
+    start: (value) => submit("request", value),
+    send: (value) => submit("message", value),
+  };
+}
+
+/** Starts a game from the studio and returns the opened game view. */
+async function startGame(hostOptions, request = "a space shooter with asteroids") {
+  const studio = await openStudio(hostOptions);
+  studio.view.start(request);
+  await settle();
+  return studio;
+}
+
+const HISTORY = [
+  { type: "message", id: "m1", role: "user", text: "Make this game in Game Studio:\n\na space shooter" },
+  { type: "step", id: "s1", summary: "Edit game/main.js", paths: ["game/main.js"] },
+  { type: "message", id: "m2", role: "agent", text: "The game is ready." },
+  { type: "status", status: "idle" },
+];
+
+describe("studio: start a game", () => {
+  it("asks what game to make and lists no games yet", async () => {
+    const { view, calls } = await openStudio(studioHost().options);
+    assert.match(view.q("h1").textContent, /What game do you want to make/);
+    assert.ok(view.request());
+    assert.ok(view.button("Start"));
+    assert.equal(view.frame(), null);
+    assert.equal(view.listNote(), "No games yet.");
+    assert.deepEqual(calls.start, []);
+  });
+
+  it("starts a conversation with the user's words, saves the game and opens it", async () => {
+    const fake = studioHost();
+    const { view, calls, navigations } = await startGame(fake.options, "  a space shooter where\nasteroids split  ");
+    assert.deepEqual(calls.start, [{ message: "Make this game in Game Studio:\n\na space shooter where\nasteroids split" }]);
+    assert.match(calls.start[0].message, /game/i, "the game-dev skill triggers on 'game'");
+    assert.deepEqual(navigations, [`${PAGE}/${CONVERSATION}`]);
+
+    const [[key, value, options]] = fake.storage.calls.set;
+    assert.equal(key, `games/${CONVERSATION}`);
+    assert.equal(options, undefined, "user scope is the default");
+    assert.equal(value.title, "a space shooter where asteroids split");
+    assert.ok(Number.isFinite(value.createdAt));
+
+    assert.equal(view.q("h1").textContent, "a space shooter where asteroids split");
+    assert.deepEqual(calls.watch, [CONVERSATION]);
+    assert.deepEqual(calls.previews, [CONVERSATION]);
+    assert.equal(view.frame().getAttribute("src"), WORKER_1);
+    assert.ok(view.message());
+    assert.equal(view.chatStatus().textContent, "Connecting...");
+  });
+
+  it("shows the error, keeps the text and adds no game when start rejects", async () => {
+    const fake = studioHost({
+      start: async () => {
+        throw new Error("No LLM is configured.");
+      },
+    });
+    const studio = await startGame(fake.options, "a platformer");
+    const { view, navigations } = studio;
+    assert.match(view.status(), /Could not start: No LLM is configured/);
+    assert.ok(view.status() && view.q(".status").classList.contains("error"));
+    assert.equal(view.request().value, "a platformer");
+    assert.equal(view.request().disabled, false);
+    assert.equal(view.button("Start").disabled, false);
+    assert.deepEqual(navigations, []);
+    assert.deepEqual(fake.storage.calls.set, []);
+    studio.open("");
+    await settle();
+    assert.deepEqual(view.games(), []);
+  });
+
+  it("reports a start that resolves without a conversation id", async () => {
+    const fake = studioHost({ start: async () => ({}) });
+    const { view, navigations } = await startGame(fake.options, "a platformer");
+    assert.match(view.status(), /no conversation id/);
+    assert.deepEqual(navigations, []);
+    assert.deepEqual(fake.storage.calls.set, []);
+  });
+
+  it("refuses an empty request", async () => {
+    const { view, calls } = await startGame(studioHost().options, "  \n ");
+    assert.deepEqual(calls.start, []);
+    assert.match(view.status(), /Describe the game first/);
+  });
+
+  it("starts once when Start is pressed twice", async () => {
+    const pending = deferred();
+    const { view, calls, navigations } = await openStudio(studioHost({ start: () => pending.promise }).options);
+    view.start("a racing game");
+    view.start();
+    assert.equal(calls.start.length, 1);
+    assert.equal(view.button("Start").disabled, true);
+    assert.equal(view.request().disabled, true);
+    assert.match(view.status(), /Starting a conversation/);
+    pending.resolve({ conversationId: CONVERSATION });
+    await settle();
+    assert.deepEqual(navigations, [`${PAGE}/${CONVERSATION}`]);
+  });
+
+  it("starts on Enter and not on Shift+Enter", async () => {
+    const { view, calls } = await openStudio(studioHost().options);
+    view.request().value = "pong";
+    const key = (shiftKey) => Object.assign(new Event("keydown", { cancelable: true }), { key: "Enter", shiftKey });
+    view.request().dispatchEvent(key(true));
+    assert.equal(calls.start.length, 0);
+    view.request().dispatchEvent(key(false));
+    assert.equal(calls.start.length, 1);
+    await settle();
+  });
+
+  it("keeps a game whose start resolves after the page closed, without navigating", async () => {
+    const pending = deferred();
+    const fake = studioHost({ start: () => pending.promise });
+    const studio = await openStudio(fake.options);
+    studio.view.start("a puzzle game");
+    studio.close();
+    pending.resolve({ conversationId: CONVERSATION });
+    await settle();
+    assert.deepEqual(studio.navigations, []);
+    assert.equal(studio.container.childNodes.length, 0);
+    assert.deepEqual([...fake.storage.data.keys()], [`games/${CONVERSATION}`]);
+    studio.open("");
+    await settle();
+    assert.deepEqual(studio.view.games(), ["a puzzle game"]);
+  });
+});
+
+describe("studio: chat and live reload", () => {
+  it("shows the history as messages and compact steps without reloading the game", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const fake = studioHost();
+    const { view } = await startGame(fake.options);
+    const frame = view.frame();
+    fake.watcher.emit(...HISTORY);
+    assert.deepEqual(view.items(), [
+      "message user: Make this game in Game Studio:\n\na space shooter",
+      "step: Edit game/main.js",
+      "message agent: The game is ready.",
+    ]);
+    assert.equal(view.chatStatus().textContent, "Waiting for you");
+    assert.equal(view.chatStatus().dataset.status, "idle");
+    t.mock.timers.tick(RELOAD_DELAY_MS * 5);
+    assert.ok(view.frame() === frame, "history must not reload the game");
+  });
+
+  it("labels each status", async () => {
+    const fake = studioHost();
+    const { view } = await startGame(fake.options);
+    for (const [status, label] of [["starting", /Starting/], ["running", /Working/], ["idle", /Waiting for you/], ["error", /Error/]]) {
+      fake.watcher.emit({ type: "status", status });
+      assert.match(view.chatStatus().textContent, label);
+      assert.equal(view.chatStatus().dataset.status, status);
+    }
+  });
+
+  it("reloads once, a second after a burst of live edits under game/", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const fake = studioHost();
+    const { view } = await startGame(fake.options);
+    fake.watcher.emit({ type: "status", status: "running" });
+    const frame = view.frame();
+    fake.watcher.emit({ type: "step", id: "s2", summary: "Edit game/main.js", paths: ["game/main.js"] });
+    t.mock.timers.tick(RELOAD_DELAY_MS - 100);
+    fake.watcher.emit({ type: "step", id: "s3", summary: "Create game/assets/ship.png", paths: ["game/assets/ship.png"] });
+    t.mock.timers.tick(RELOAD_DELAY_MS - 100);
+    fake.watcher.emit({ type: "step", id: "s4", summary: "Edit game/index.html", paths: ["game/index.html"] });
+    t.mock.timers.tick(RELOAD_DELAY_MS - 1);
+    assert.ok(view.frame() === frame, "no reload before the burst settles");
+    t.mock.timers.tick(1);
+    const reloaded = view.frame();
+    assert.ok(reloaded !== frame, "one reload after the burst");
+    assert.equal(reloaded.getAttribute("src"), WORKER_1);
+    t.mock.timers.tick(RELOAD_DELAY_MS * 5);
+    assert.ok(view.frame() === reloaded, "only one reload");
+    assert.deepEqual(view.items().slice(-1), ["step: Edit game/index.html"]);
+  });
+
+  it("does not reload for steps outside game/", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const fake = studioHost();
+    const { view } = await startGame(fake.options);
+    fake.watcher.emit({ type: "status", status: "running" });
+    const frame = view.frame();
+    fake.watcher.emit(
+      { type: "step", id: "a", summary: "Run python3 game/serve.py", paths: [] },
+      { type: "step", id: "b", summary: "Edit README.md", paths: ["README.md"] },
+      { type: "step", id: "c", summary: "Edit games/x.js", paths: ["games/x.js", "src/game/y.js"] },
+      { type: "step", id: "d", summary: "Think" },
+      { type: "message", id: "m", role: "agent", text: "Working on game/main.js" },
+    );
+    t.mock.timers.tick(RELOAD_DELAY_MS * 5);
+    assert.ok(view.frame() === frame);
+  });
+
+  it("reloads when the agent's turn ends (running -> idle) and not for other status changes", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const fake = studioHost();
+    const { view } = await startGame(fake.options);
+    fake.watcher.emit({ type: "status", status: "starting" }, { type: "status", status: "idle" }, { type: "status", status: "error" });
+    const frame = view.frame();
+    t.mock.timers.tick(RELOAD_DELAY_MS * 2);
+    assert.ok(view.frame() === frame, "starting -> idle and idle -> error do not reload");
+    fake.watcher.emit({ type: "status", status: "running" }, { type: "status", status: "idle" });
+    t.mock.timers.tick(RELOAD_DELAY_MS);
+    assert.ok(view.frame() !== frame);
+  });
+
+  it("does not reload when the first status (the end of the history) is idle after running", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const fake = studioHost();
+    const { view } = await startGame(fake.options);
+    const frame = view.frame();
+    fake.watcher.emit({ type: "status", status: "idle" });
+    t.mock.timers.tick(RELOAD_DELAY_MS * 2);
+    assert.ok(view.frame() === frame);
+  });
+
+  it("looks for the game again on Cloud when an edit lands before WORKER_1 exists", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let previews = [];
+    const fake = studioHost({ previews: async () => previews });
+    const { view, calls } = await startGame(fake.options);
+    assert.equal(view.frame(), null);
+    fake.watcher.emit({ type: "status", status: "running" });
+    previews = [{ name: "WORKER_1", url: WORKER_1 }];
+    fake.watcher.emit({ type: "step", id: "s", summary: "Create game/main.js", paths: ["game/main.js"] });
+    t.mock.timers.tick(RELOAD_DELAY_MS);
+    await settle();
+    assert.equal(calls.previews.length, 2);
+    assert.equal(view.frame().getAttribute("src"), WORKER_1);
+  });
+
+  it("does not reload with Auto-reload off, and turning it off cancels a pending reload", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const fake = studioHost();
+    const { view } = await startGame(fake.options);
+    fake.watcher.emit({ type: "status", status: "running" });
+    const frame = view.frame();
+    assert.equal(view.autoReload().checked, true);
+    const edit = (id) => fake.watcher.emit({ type: "step", id, summary: "Edit game/main.js", paths: ["game/main.js"] });
+
+    edit("a");
+    view.autoReload().checked = false;
+    view.autoReload().dispatchEvent(new Event("change"));
+    t.mock.timers.tick(RELOAD_DELAY_MS * 2);
+    assert.ok(view.frame() === frame, "turning it off cancels the pending reload");
+    edit("b");
+    fake.watcher.emit({ type: "status", status: "idle" });
+    t.mock.timers.tick(RELOAD_DELAY_MS * 2);
+    assert.ok(view.frame() === frame, "no reload while off");
+
+    view.autoReload().checked = true;
+    view.autoReload().dispatchEvent(new Event("change"));
+    edit("c");
+    t.mock.timers.tick(RELOAD_DELAY_MS);
+    assert.ok(view.frame() !== frame, "reloads again once on");
+  });
+
+  it("sends a follow-up message as typed and clears it on success", async () => {
+    const pending = deferred();
+    const fake = studioHost({ send: () => pending.promise });
+    const { view, calls } = await startGame(fake.options);
+    view.send("  make the ship faster  ");
+    view.send();
+    assert.deepEqual(calls.send, [[CONVERSATION, "make the ship faster"]], "sent once, without a prefix");
+    assert.equal(view.button("Send").disabled, true);
+    assert.equal(view.message().disabled, true);
+    pending.resolve();
+    await settle();
+    assert.equal(view.message().value, "");
+    assert.equal(view.message().disabled, false);
+    assert.equal(view.items().length, 0, "the message shows when watch delivers it");
+  });
+
+  it("keeps a follow-up message and shows the error when send rejects", async () => {
+    const fake = studioHost({
+      send: async () => {
+        throw new Error("The sandbox is paused.");
+      },
+    });
+    const { view } = await startGame(fake.options);
+    view.send("add a boss");
+    await settle();
+    assert.equal(view.message().value, "add a boss");
+    assert.equal(view.button("Send").disabled, false);
+    assert.match(view.q(".chat > .status").textContent, /Could not send: The sandbox is paused/);
+  });
+
+  it("refuses an empty follow-up message", async () => {
+    const { view, calls } = await startGame(studioHost().options);
+    view.send("   ");
+    assert.deepEqual(calls.send, []);
+    assert.match(view.q(".chat > .status").textContent, /Write a message first/);
+  });
+
+  it("opens the conversation in Canvas and goes back to New game", async () => {
+    const { view, calls, navigations } = await startGame(studioHost().options);
+    view.click("Open conversation");
+    assert.deepEqual(calls.navigate, [`/conversations/${CONVERSATION}`]);
+    view.click("New game");
+    await settle();
+    assert.equal(navigations.at(-1), PAGE);
+    assert.ok(view.request());
+    assert.deepEqual(view.games(), ["a space shooter with asteroids"]);
+  });
+});
+
+describe("studio: your games", () => {
+  it("lists saved games newest first and reopens one with its history", async () => {
+    const storage = makeStorage({
+      entries: {
+        "games/old": { title: "Snake", createdAt: 1 },
+        "games/new": { title: "Tetris", createdAt: 2 },
+        "games/broken": "not a game",
+        "other/key": { title: "Not a game", createdAt: 3 },
+      },
+    });
+    const fake = studioHost({ storage });
+    const studio = await openStudio(fake.options);
+    assert.deepEqual(studio.view.games(), ["Tetris", "Snake", "Untitled game"]);
+    assert.equal(studio.view.listNote(), "");
+    studio.view.q(".games button").dispatchEvent(new Event("click"));
+    await settle();
+    assert.deepEqual(studio.navigations, [`${PAGE}/new`]);
+    assert.equal(studio.view.q("h1").textContent, "Tetris");
+    assert.deepEqual(studio.calls.watch, ["new"]);
+    fake.watcher.emit(...HISTORY);
+    assert.equal(studio.view.items().length, 3);
+  });
+
+  it("titles a game opened by its address from storage", async () => {
+    const storage = makeStorage({ entries: { [`games/${CONVERSATION}`]: { title: "Breakout", createdAt: 1 } } });
+    const { view } = await openStudio(studioHost({ storage }).options, CONVERSATION);
+    await settle();
+    assert.equal(view.q("h1").textContent, "Breakout");
+  });
+
+  it("keeps games in memory on a Canvas without host.storage", async () => {
+    const fake = studioHost({ storage: null });
+    const studio = await openStudio(fake.options);
+    assert.match(studio.view.listNote(), /cannot save games .* until Canvas reloads/);
+    studio.view.start("tic tac toe");
+    await settle();
+    assert.equal(studio.view.q("h1").textContent, "tic tac toe");
+    assert.equal(studio.view.q(".oh-game-studio > .note.error").textContent, "");
+    studio.view.click("New game");
+    assert.deepEqual(studio.view.games(), ["tic tac toe"]);
+  });
+
+  it("still opens the game and notes the error when saving it fails", async () => {
+    const storage = makeStorage({ failSet: new Error("Storage is full (1000 keys).") });
+    const fake = studioHost({ storage });
+    const studio = await startGame(fake.options, "minesweeper");
+    assert.deepEqual(studio.navigations, [`${PAGE}/${CONVERSATION}`]);
+    assert.match(studio.view.q(".oh-game-studio > .note.error").textContent, /not saved for later: Storage is full .* until Canvas reloads/);
+    assert.ok(studio.view.frame());
+    studio.view.click("New game");
+    await settle();
+    assert.deepEqual(studio.view.games(), ["minesweeper"]);
+  });
+
+  it("notes a failure to load saved games and retries on the next visit", async () => {
+    const storage = makeStorage({ failList: new Error("HTTP 503") });
+    const studio = await openStudio(studioHost({ storage }).options);
+    assert.match(studio.view.listNote(), /Could not load your saved games: HTTP 503/);
+    assert.ok(studio.view.q(".start > .note").classList.contains("error"));
+    storage.data.set("games/a", { title: "Asteroids", createdAt: 1 });
+    storage.data.set("games/b", { title: "Breakout", createdAt: 2 });
+    storage.list = async (prefix) => [...storage.data.keys()].filter((key) => key.startsWith(prefix));
+    studio.open("");
+    await settle();
+    assert.deepEqual(studio.view.games(), ["Breakout", "Asteroids"]);
+  });
+
+  it("uses valid storage keys and short titles for long requests and ids", async () => {
+    const longRequest = `${"supercalifragilistic".repeat(10)} space shooter with many many words in it`;
+    const longId = "a".repeat(250);
+    const fake = studioHost({ conversationId: longId });
+    const studio = await startGame(fake.options, longRequest);
+    const [[key, value]] = fake.storage.calls.set;
+    assert.equal(key, `games/${longId}`);
+    assert.ok(value.title.length <= 63);
+    assert.match(value.title, /\.\.\.$/);
+    assert.equal(studio.navigations.at(-1), `${PAGE}/${longId}`);
+
+    const words = await startGame(studioHost().options, "one two three four five six seven");
+    assert.equal(words.view.q("h1").textContent, "one two three four five six...");
+  });
+
+  for (const conversationId of ["a".repeat(251), "conv:1", "..", "a b"]) {
+    it(`keeps a game with the id ${conversationId.slice(0, 12)} only in memory`, async () => {
+      const fake = studioHost({ conversationId });
+      const studio = await startGame(fake.options, "snake");
+      assert.deepEqual(fake.storage.calls.set, []);
+      assert.match(studio.view.q(".oh-game-studio > .note.error").textContent, /cannot be a storage key/);
+    });
+  }
+});
+
+describe("studio: lifecycle and older Canvas", () => {
+  it("stops watching, clears the reload timer and ignores late items and answers on close", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const sending = deferred();
+    const fake = studioHost({ send: () => sending.promise });
+    const studio = await startGame(fake.options);
+    const watcher = fake.watcher.watchers.at(-1);
+    fake.watcher.emit({ type: "status", status: "running" }, { type: "step", id: "s", summary: "Edit game/main.js", paths: ["game/main.js"] });
+    studio.view.send("faster");
+    const frame = studio.view.frame();
+    const status = studio.view.chatStatus();
+    const message = studio.view.message();
+    studio.close();
+    assert.equal(watcher.disposed, true);
+    assert.equal(studio.container.childNodes.length, 0);
+
+    t.mock.timers.tick(RELOAD_DELAY_MS * 2);
+    watcher.listener({ type: "status", status: "idle" });
+    watcher.listener({ type: "message", id: "late", role: "agent", text: "late" });
+    sending.resolve();
+    await settle();
+    assert.ok(frame.parentNode.querySelector("iframe") === frame, "no reload after close");
+    assert.equal(status.textContent, "Working");
+    assert.equal(message.value, "faster");
+  });
+
+  it("gives the Game tab the same live reload and stops watching on remount", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const watch = makeWatch();
+    const fake = makeHost({ watch: watch.watch });
+    activate(fake.host);
+    const container = document.createElement("div");
+    const cleanup = fake.conversationPanels.get("game").mount({ container, conversationId: CONVERSATION });
+    await settle();
+    const view = ui(container);
+    assert.deepEqual(fake.calls.watch, [CONVERSATION]);
+    const frame = view.frame();
+    watch.emit(...HISTORY);
+    t.mock.timers.tick(RELOAD_DELAY_MS * 2);
+    assert.ok(view.frame() === frame, "history does not reload the tab");
+    assert.equal(container.querySelector(".messages"), null, "the tab shows no chat");
+    watch.emit({ type: "status", status: "running" }, { type: "step", id: "s", summary: "Edit game/main.js", paths: ["game/main.js"] });
+    t.mock.timers.tick(RELOAD_DELAY_MS);
+    assert.ok(view.frame() !== frame);
+
+    view.submitFeedback("faster");
+    await settle();
+    assert.match(view.status(), /reloads when the agent changes it/);
+
+    cleanup();
+    assert.equal(watch.watchers[0].disposed, true);
+  });
+
+  it("has no Auto-reload in a Game tab without watch", async () => {
+    const { container, ui: view } = await mountPanel();
+    assert.equal(container.querySelector("input[name=auto-reload]"), null);
+    view.submitFeedback("faster");
+    await settle();
+    assert.match(view.status(), /press Restart/);
+  });
+
+  for (const [name, options] of [
+    ["no start or watch", {}],
+    ["start without watch", { start: async () => ({ conversationId: CONVERSATION }) }],
+    ["watch without start", { watch: makeWatch().watch }],
+    ["no host.conversation", { kind: "local", conversation: null }],
+  ]) {
+    it(`keeps the fallback player on a Canvas with ${name}`, async () => {
+      const { host, pages, calls } = makeHost({ kind: "local", ...options });
+      activate(host);
+      const container = document.createElement("div");
+      pages.get("studio")({ container, path: "", navigate() {} });
+      await settle();
+      assert.equal(container.querySelector("textarea"), null);
+      assert.ok(
+        [...container.querySelectorAll(".note")].some((node) => /newer Agent Canvas lets you describe a game here/.test(node.textContent)),
+      );
+      assert.equal(container.querySelector("iframe").getAttribute("src"), "http://localhost:12000/");
+      assert.deepEqual(calls.start, []);
+      assert.deepEqual(calls.watch, []);
+    });
+  }
+
+  it("refuses a nested studio route", async () => {
+    const { container } = await openStudio(studioHost().options, "a/b");
+    assert.match(container.textContent, /Unknown Game Studio page/);
   });
 });

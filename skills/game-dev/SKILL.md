@@ -1,6 +1,6 @@
 ---
 name: game-dev
-description: Build or change a browser game that the user plays in the Agent Canvas Game tab - an HTML5 game with Phaser 3 in game/, served on port 12000. Use when the user asks to make or change a game, or sends a "Game feedback" message.
+description: Build or change a browser game that the user plays in the Agent Canvas Game tab or the Game Studio page - an HTML5 game with Phaser 3 in game/, served on port 12000. Use when the user asks to make or change a game, or sends a "Make this game in Game Studio" or "Game feedback" message.
 triggers:
 - game
 - phaser
@@ -11,6 +11,8 @@ triggers:
 # Game development for the Game tab
 
 The Game Studio App shows whatever is served on port 12000 in a **Game** tab beside the chat: the sandbox's `WORKER_1` URL on OpenHands Cloud, `http://localhost:12000` on a local Agent Server. Build HTML5 games with Phaser 3 (2D), keep them in `game/` at the workspace root, and keep a static server running on port 12000.
+
+The user may be watching you build: in the Game tab, or in the Game Studio page, which shows this conversation's chat beside the game. A message that starts with `Make this game in Game Studio:` was sent from that page. On a recent Agent Canvas both reload the game when you edit a file under `game/` and when your turn ends, so start the server early and keep `game/main.js` runnable after every edit.
 
 ## Make a new game
 
@@ -27,17 +29,9 @@ The Game Studio App shows whatever is served on port 12000 in a **Game** tab bes
      && cp package/dist/phaser.min.js "$OLDPWD/game/vendor/" && cp package/LICENSE.md "$OLDPWD/game/vendor/phaser-LICENSE.md")
    ```
 
-   Without `serve.py`, use `python3 -m http.server 12000 --bind <address> --directory game` in step 3, with the address step 3 gives. It allows caching, so tell the user to hard-reload if **Restart** shows an old version.
+   Without `serve.py`, use `python3 -m http.server 12000 --bind <address> --directory game` in step 2, with the address step 2 gives. It allows caching, so tell the user to hard-reload if **Restart** shows an old version.
 
-2. **Write the game in `game/main.js`.** Rules:
-   - Use the Phaser **3.90** API (not Phaser 4). Use Arcade physics unless the game needs something else.
-   - Load nothing from the network at runtime: no CDNs, fonts, or remote images. Draw textures with `Phaser.GameObjects.Graphics#generateTexture` or put files under `game/assets/`.
-   - Keep `scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }` so the game fits the tab.
-   - Support the keyboard and the pointer (click or tap). Show the score and a one-line control hint on screen.
-   - On game over, show the result and restart the scene on a key or click, without a page reload.
-   - Everything in `game/` is served to anyone with the URL: never put secrets or credentials there.
-
-3. **Serve it on port 12000, in the background.** Check first; start the server only if nothing answers:
+2. **Serve it on port 12000 now, in the background, before you write the game.** The user then sees the starter at once and the game as it grows. Check first; start the server only if nothing answers:
 
    ```bash
    curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12000/
@@ -59,6 +53,14 @@ The Game Studio App shows whatever is served on port 12000 in a **Game** tab bes
 
    If port 12000 is taken by something other than this game on a local machine, run `python3 game/serve.py <port>` with a free port and tell the user to enter `http://localhost:<port>` in the Game tab's URL field. On Cloud, always use port 12000: the Game tab shows `WORKER_1`.
 
+3. **Write the game in `game/main.js`.** The starter is already playable, so the user sees it while you work. Rules:
+   - Use the Phaser **3.90** API (not Phaser 4). Use Arcade physics unless the game needs something else.
+   - Load nothing from the network at runtime: no CDNs, fonts, or remote images. Draw textures with `Phaser.GameObjects.Graphics#generateTexture` or put files under `game/assets/`.
+   - Keep `scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }` so the game fits the tab.
+   - Support the keyboard and the pointer (click or tap). Show the score and a one-line control hint on screen.
+   - On game over, show the result and restart the scene on a key or click, without a page reload.
+   - Everything in `game/` is served to anyone with the URL: never put secrets or credentials there.
+
 4. **Check before handing over.**
 
    ```bash
@@ -68,12 +70,12 @@ The Game Studio App shows whatever is served on port 12000 in a **Game** tab bes
 
    Expect no syntax error and `200`. If you have a browser tool, open `http://localhost:12000/` and confirm that the canvas renders and the console shows no errors.
 
-5. **Tell the user** to open the **Game** tab beside the chat, press **Play** (or click the game) to give it the keyboard, and which keys to use. Without the Game Studio App, give them the URL instead: the `WORKER_1` host on Cloud, `http://localhost:12000` locally. If the Agent Server runs on another machine than the user's browser (for example reached through a port forward), the Game tab cannot find the game: tell the user to forward port 12000 as well and enter the forwarded address, such as `http://localhost:12000`, in the Game tab's URL field.
+5. **Tell the user** to open the **Game** tab beside the chat (or to look at the game beside the chat in the Game Studio page, if they started there), press **Play** (or click the game) to give it the keyboard, and which keys to use. Without the Game Studio App, give them the URL instead: the `WORKER_1` host on Cloud, `http://localhost:12000` locally. If the Agent Server runs on another machine than the user's browser (for example reached through a port forward), the Game tab cannot find the game: tell the user to forward port 12000 as well and enter the forwarded address, such as `http://localhost:12000`, in the Game tab's URL field.
 
 ## React to game feedback
 
-The Game tab's **Send feedback** box sends messages that start with `Game feedback from the Game tab:`. Treat the rest as a change request for the game in `game/`:
+The Game tab's **Send feedback** box sends messages that start with `Game feedback from the Game tab:`. Treat the rest, and any change the user asks for in the Game Studio page's chat, as a change request for the game in `game/`:
 
 1. Make the smallest change in `game/` that does what the user asked. Keep the server running.
 2. Run the checks in step 4.
-3. Reply in one or two sentences with what changed, and ask the user to press **Restart** in the Game tab to load it.
+3. Reply in one or two sentences with what changed. The Game tab and the Game Studio page reload the game when you edit it; if the user says they still see the old version, ask them to press **Restart**.

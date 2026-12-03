@@ -1,6 +1,6 @@
 # Game Studio App
 
-Play the game an agent is building in a **Game** tab beside the chat, and send the agent feedback without leaving the game.
+Describe a game and watch the agent build it: the **Game Studio** page starts a conversation and shows its chat beside the live game, which reloads as the agent edits it. In any conversation, the **Game** tab beside the chat plays the game and sends the agent feedback without leaving it.
 
 Install it in Agent Canvas from **Customize → Apps → Add app** with:
 
@@ -9,6 +9,28 @@ https://github.com/OpenHands/extensions
 ```
 
 and the path `apps/game-studio`. Enable the [`game-dev` skill](../../skills/game-dev/README.md) too: it tells the agent to build the game in `game/` with Phaser 3 and serve it on port 12000, which is where this App looks.
+
+## The Game Studio page
+
+Open **Game Studio** in the navigation (`/extensions/game-studio/studio`). It asks "What game do you want to make?":
+
+1. Describe the game and press **Start** (or Enter; Shift+Enter starts a new line). The App starts a conversation the way New Chat does, with the message `Make this game in Game Studio:` followed by your words, which triggers the `game-dev` skill. An empty request is refused; while the conversation starts the form is disabled; an error keeps your text.
+2. The game opens at `/extensions/game-studio/studio/<conversation id>`:
+   - **Left: the chat.** Your messages and the agent's, and each agent action as one compact line, such as `Edit game/main.js`. Above it, the agent's status: *Starting*, *Working*, *Waiting for you* or *Error*. Below it, a box to send the agent more messages (Enter sends). The full steps, with their output, stay in the conversation: **Open conversation** shows it in Canvas.
+   - **Right: the game**, in the same player as the Game tab (Play, Restart, Fullscreen, the URL field).
+3. **New game** goes back to the first screen, which lists your games, newest first. Click one to reopen it.
+
+Your games are saved with `host.storage` (user scope) as `games/<conversation id>` with `{ title, createdAt }`; the title is the first six words of your request. Without `host.storage`, or if saving fails, the list keeps the game until Canvas reloads and the page says so. A conversation id that is not a valid storage key segment (1 to 250 of `A-Z a-z 0-9 . _ -`) is kept in memory only.
+
+### Live reload
+
+The page and the Game tab follow the conversation with `host.conversation.watch` and load the game again when the agent edits a file under `game/` or finishes a turn (its status goes from *Working* to *Waiting for you*). A burst of edits loads it once, a second after the last one. `watch` first replays the conversation's history and then sends the current status, so the App counts only the items after that first status: opening a game does not reload it for edits it already had. Turn **Auto-reload** off to play without interruptions; turning it off also cancels a pending reload.
+
+A reload makes a new frame, like **Restart**, so the game starts over. If there is no game URL yet (on Cloud before the sandbox reports `WORKER_1`), a reload looks for it again.
+
+### Older Agent Canvas
+
+`host.conversation.start` and `host.conversation.watch` are new. Without both, the page stays a player with the local default and the URL field, and says that a newer Agent Canvas lets you build games there; the Game tab works as before, without Auto-reload, and asks you to press **Restart** after a change.
 
 ## The Game tab
 
@@ -22,15 +44,14 @@ The App adds a **Game** tab to every conversation. It shows the game in a frame:
 The controls:
 
 - **Play** gives the game keyboard focus.
-- **Restart** loads the game again in a new frame. Press it after the agent changes the game.
+- **Restart** loads the game again in a new frame.
+- **Auto-reload** (on a Canvas with `host.conversation.watch`) restarts the game when the agent changes it, as on the Game Studio page.
 - **Fullscreen** shows the game full screen.
 - **Send feedback** sends your text to the conversation as a chat message that starts with `Game feedback from the Game tab:`. The form is disabled while the message is sent, an error keeps your text, and a sent message clears it.
 
 The App cannot see into the frame: the game is served from another origin. If the frame shows a blank page or a connection error, the agent probably has not started the game server yet. Ask it to, then press **Restart**.
 
-## The Game Studio page
-
-Canvas requires every App to declare a routed page, so the App also has a **Game Studio** page at `/extensions/game-studio/studio`. It has the same player with the local default and the URL field, but no feedback box because there is no conversation. On a Canvas without conversation panels, the App registers only this page and logs that there is no Game tab. On a Canvas with panels but without `host.conversation`, the tab uses the local default and asks you to type feedback in the chat.
+On a Canvas without conversation panels, the App registers only the Game Studio page and logs that there is no Game tab. On a Canvas with panels but without `host.conversation`, the tab uses the local default and asks you to type feedback in the chat.
 
 ## What the frame may do
 
@@ -49,7 +70,11 @@ The App uses members of Canvas host API 1 that newer Canvas builds add, and chec
 | --- | --- | --- |
 | `host.registerConversationPanel` | the Game tab | only the Game Studio page |
 | `host.conversation.getPreviewUrls` | the `WORKER_1` URL | the local default (or the empty state on Cloud) |
-| `host.conversation.send` | Send feedback | the feedback box is disabled |
+| `host.conversation.send` | Send feedback, and the studio's chat box | the feedback and chat boxes are disabled |
+| `host.conversation.start` and `.watch` | the studio | the page is the player only |
+| `host.conversation.watch` | Auto-reload in the Game tab | press Restart after a change |
+| `host.navigate` | Open conversation | (always present) |
+| `host.storage` | saving your games | games are listed until Canvas reloads |
 
 ## Develop and verify
 

@@ -2,7 +2,7 @@
   {
     "id": "game-studio",
     "name": "Game Studio",
-    "description": "Play the game the agent is building in a Game tab beside the chat, and send it feedback.",
+    "description": "Describe a game and watch the agent build it, with the chat beside the live game, or play it in a Game tab beside the conversation.",
     "source": "./apps/game-studio",
     "manifest": "./apps/game-studio/canvas-extension.json",
     "beta": true
