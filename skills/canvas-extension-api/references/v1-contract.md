@@ -141,7 +141,36 @@ interface CanvasExtensionHost {
   readonly appBackendView?: {
     mount(options: { container: HTMLElement }): () => void;
   };
+  // Additive members; feature-detect each (see "Conversation panels, workspace and storage").
+  registerConversationPanel?(panel: {
+    id: string;
+    title: string;
+    mount: CanvasExtensionConversationPanelMount;
+  }): () => void;
+  readonly conversation?: {
+    getPreviewUrls(conversationId: string): Promise<{ name: string; url: string }[]>;
+    send(conversationId: string, text: string): Promise<void>;
+  };
+  readonly workspace?: {
+    list(
+      conversationId: string,
+      path?: string,
+    ): Promise<{ path: string; name: string; isDirectory: boolean }[]>;
+    readText(conversationId: string, path: string): Promise<string>;
+    readBytes(conversationId: string, path: string): Promise<ArrayBuffer>;
+  };
+  readonly storage?: {
+    get<T = unknown>(key: string, options?: { scope?: "user" | "org" }): Promise<T | null>;
+    set(key: string, value: unknown, options?: { scope?: "user" | "org" }): Promise<void>;
+    delete(key: string, options?: { scope?: "user" | "org" }): Promise<void>;
+    list(prefix?: string, options?: { scope?: "user" | "org" }): Promise<string[]>;
+  };
 }
+
+type CanvasExtensionConversationPanelMount = (context: {
+  container: HTMLElement;
+  conversationId: string;
+}) => void | (() => void) | Promise<void | (() => void)>;
 
 type CanvasExtensionPageMount = (context: {
   container: HTMLElement;
@@ -161,6 +190,26 @@ export function activate(
 The loader fetches authenticated JavaScript text, creates a temporary Blob URL, imports it as ESM, verifies the `activate` export, and revokes the Blob URL. Import does not activate a disabled installation.
 
 `appBackendView` is additive and optional. Feature-detect it before mounting. It is absent for host builds without the helper, no-backend and cloud selections, or selected Agent Servers without `canvas_app_backend_bridge_v1`, `app_backend_ingress_url`, and the compatible typed client. `mount({ container })` returns a disposer. The helper obtains an app-scoped session, validates the HTTP(S) ingress and sandbox, renders loading/error/retry and safe new-tab fallback, and revokes the session on disposal. It does not prepare, start, stop, or delete backend data.
+
+## Conversation panels, workspace and storage
+
+Canvas builds with OpenHands/OpenHands#20271 (panels), #20272 (conversation and workspace) and #20273 (storage) add `registerConversationPanel`, `conversation`, `workspace` and `storage` to host API 1. `apiVersion` stays `"1"`. Older builds omit them, so check each member before using it:
+
+```js
+export function activate(host) {
+  if (!host.registerConversationPanel || !host.conversation) return undefined;
+  return host.registerConversationPanel({ id: "game", title: "Game", mount });
+}
+```
+
+- **Panels.** `registerConversationPanel` adds a tab beside the chat in every conversation, after the built-in tabs, with the tab id `app:{extension-name}:{id}`. Register during activation; it is not declared in the manifest. The `id` must be kebab-case, `title` non-empty and `mount` a function; a duplicate `id` fails activation. Canvas calls `mount` when the tab opens and again when the conversation changes, and calls the returned cleanup when the tab closes or the App is deactivated.
+- **Conversation.** `getPreviewUrls` returns the Cloud sandbox's `WORKER_1` / `WORKER_2` URLs (ports 12000 and 12001). A local Agent Server exposes none and returns `[]`, so offer a fallback such as `http://localhost:12000`. `send` posts a user message to the conversation; it rejects when the conversation's sandbox is gone or still starting.
+- **Workspace.** Paths are relative to the workspace root; absolute paths and `..` reject before any request. `list` returns a directory's direct children (at most 2,000 files below it, default exclusions such as `node_modules` and `.git` skipped) and allows 5 requests per second per conversation; identical calls in flight share one request and calls past the limit reject. `readText` uses the Cloud text endpoint, which returns `""` for a missing file; `readBytes` reads exact bytes from the running sandbox.
+- **Storage.** JSON values for the current user (`scope: "user"`, the default) or every member of the organization (`scope: "org"`). Keys are 1-256 characters of letters, digits, `.`, `_`, `-` and `/`, with no leading or trailing `/` and no empty, `.` or `..` segment. A value is at most 1 MiB as compact `JSON.stringify` UTF-8 bytes; Cloud keeps at most 1000 keys per App and owner. `get` returns `null` for an absent key and `delete` resolves for one. Calls on one key run in order, but nothing locks a read-modify-write across calls. On a local Agent Server values live under `~/.openhands/canvas-extensions/storage/{extension-name}/{scope}/`; both scopes are on that one machine.
+
+Calls run against the backend the App was activated for and reject after the App is deactivated.
+
+A panel may show the conversation's preview URL, or a URL the user typed for a local server, in an `iframe`. That frame only displays the agent's running app: allow only `http:` and `https:` URLs, never use `srcdoc`, and never treat the frame as an isolation boundary for App code. The App and the served app may talk only through `postMessage`, checking `event.source` and `event.origin` on both sides.
 
 Every App API call is scoped to the active backend. When the user changes backend, Canvas disposes the old activation, mounted backend views, and sessions before activating the App with a fresh host snapshot.
 
@@ -292,20 +341,19 @@ Each install request resolves exactly one canvas extension package root. For a r
 
 Treat co-located apps as independent installations: each app has its own manifest name, version, resolved revision record, enabled state, bundle, registrations, and cleanup lifecycle. Shared repository source or build tooling does not combine their runtime identities.
 
-Backend endpoint availability may lag behind the frontend. HTTP 404 means the backend lacks Apps support. Cloud backends are not supported by the current frontend service.
+Backend endpoint availability may lag behind the frontend. HTTP 404 means the backend lacks Apps support. On a Cloud backend, Canvas serves the Apps approved for the selected organization through `/api/organizations/{org_id}/canvas-extensions/…`; members enable them, and the instance can turn Apps off for an organization (HTTP 403, Canvas then hides Apps).
 
 ## Current v1 limitations
 
 Do not promise or implement these features without confirming a newer contract:
 
-- conversation tabs or panels;
 - header, footer, badge, or arbitrary host slots;
 - code-free theme contributions;
 - visualizer augmentation or replacement;
 - marketplace signing or publisher verification;
 - enforceable fine-grained permissions;
-- iframe or worker isolation for App-authored frames: an App must not create its own frames or Workers to obtain an isolation boundary. (A host-owned managed-backend view is the one exception and is not App-authored: it is reachable only through the feature-detected `host.appBackendView` helper, which owns the ingress origin, sandbox attributes, and session lifecycle. The App never constructs that frame, picks its URL, or reads its credential.)
+- iframe or worker isolation for App-authored frames: an App must not create its own frames or Workers to obtain an isolation boundary. (A panel's preview frame, described under "Conversation panels, workspace and storage", only displays the agent's running app. A host-owned managed-backend view is the one exception and is not App-authored: it is reachable only through the feature-detected `host.appBackendView` helper, which owns the ingress origin, sandbox attributes, and session lifecycle. The App never constructs that frame, picks its URL, or reads its credential.)
 - arbitrary install lifecycle scripts;
 - automatic agent-driven enablement.
 
-Page contributions are the supported host API 1 ABI. Host compatibility manifest fields and a published Canvas Extensions API SDK or bundler template are not part of the current contract.
+Page contributions and, on Canvas builds that have them, conversation panels are the supported host API 1 ABI. Host compatibility manifest fields and a published Canvas Extensions API SDK or bundler template are not part of the current contract.
