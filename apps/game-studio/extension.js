@@ -497,7 +497,10 @@ function titleFrom(text) {
 
 const isGamePort = (port) => Number.isInteger(port) && port >= FIRST_GAME_PORT && port <= LAST_GAME_PORT;
 
-/** A saved game: `request` and `port` are absent in games saved before version 0.3.0. */
+/**
+ * A saved game: `request` and `port` are absent in games saved before version
+ * 0.3.0; `engine` is "godot" for a Godot game and absent otherwise.
+ */
 function gameRecord(value) {
   const record = {
     title: typeof value?.title === "string" && value.title ? value.title : "Untitled game",
@@ -505,6 +508,7 @@ function gameRecord(value) {
   };
   if (typeof value?.request === "string" && value.request) record.request = value.request;
   if (isGamePort(value?.port)) record.port = value.port;
+  if (value?.engine === "godot") record.engine = "godot";
   return record;
 }
 

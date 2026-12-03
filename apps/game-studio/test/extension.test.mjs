@@ -1124,6 +1124,18 @@ describe("studio: one port per game, and the games list", () => {
     assert.equal(panel.ui.frame().getAttribute("src"), "http://localhost:12004/");
   });
 
+  it("shows a saved Godot game's engine and drops an unknown one", async () => {
+    const entries = {
+      [`games/${CONVERSATION}`]: { title: "Maze", createdAt: 2, port: 12004, engine: "godot" },
+      "games/other": { title: "Pong", createdAt: 1, port: 12005, engine: "unity" },
+    };
+    const { view } = await openStudio(local(entries).options, CONVERSATION);
+    await settle();
+    const [maze, pong] = [...view.q(".games").querySelectorAll(".meta")].map((node) => node.textContent);
+    assert.match(maze, /^Godot · /);
+    assert.doesNotMatch(pong, /Godot|unity/);
+  });
+
   for (const [label, record] of [["without a port", {}], ["with a port outside 12001-12999", { port: 80 }]]) {
     it(`warns that a game saved ${label} may show another game on port 12000`, async () => {
       const fake = local({ [`games/${CONVERSATION}`]: { title: "Old", createdAt: 1, ...record } });
