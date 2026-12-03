@@ -15,10 +15,10 @@ and the path `apps/game-studio`. Enable the [`game-dev` skill](../../skills/game
 Open **Game Studio** in the navigation (`/extensions/game-studio/studio`). It asks "What game do you want to make?":
 
 1. Describe the game and press **Start** (or Enter; Shift+Enter starts a new line). The App starts a conversation the way New Chat does, with the message `Make this game in Game Studio:` followed by your words, which triggers the `game-dev` skill, and a last line naming the game's local port (see below). An empty request is refused; while the conversation starts the form is disabled; an error keeps your text.
-2. The game opens at `/extensions/game-studio/studio/<conversation id>`, under its title and your full request:
-   - **Far left: your games**, newest first, the open one marked, each with when you made it and, locally, its address. Click one to switch; **New game** goes back to the first screen.
+2. The game opens at `/extensions/game-studio/studio/<conversation id>`. The page fills the window and follows its size, so nothing needs resizing:
+   - **Top: your games**, in a row, newest first, the open one marked, each with when you made it and, locally, its address. Click one to switch; **New game** goes back to the first screen. Below the row, the game's title and your full request.
    - **Left: the chat.** Your messages and the agent's, and each agent action as one compact line, such as `Edit game/main.js`. Above it, the agent's status: *Starting*, *Working*, *Waiting for you* or *Error*. Below it, a box to send the agent more messages (Enter sends). The full steps, with their output, stay in the conversation: **Open conversation** shows it in Canvas.
-   - **Right: the game**, in the same player as the Game tab (Play, Restart, Fullscreen, the URL field).
+   - **Right: the game**, in the same player as the Game tab (Play, Restart, Fullscreen, the URL field). When the App is narrower than 760 px, the chat goes above the game.
 3. The first screen lists your games too, each with a **Conversation** button that opens its conversation in Canvas.
 
 Your games are saved with `host.storage` (user scope) as `games/<conversation id>` with `{ title, request, createdAt, port }`; the title is the first six words of your request. Games saved by version 0.2.0 have no `request` or `port`. Without `host.storage`, or if saving fails, the list keeps the game until Canvas reloads and the page says so. A conversation id that is not a valid storage key segment (1 to 250 of `A-Z a-z 0-9 . _ -`) is kept in memory only.

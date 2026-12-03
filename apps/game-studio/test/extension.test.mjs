@@ -587,7 +587,7 @@ function studioUi(container) {
     items: () => [...container.querySelectorAll(".messages > li")].map((node) => `${node.className}: ${node.textContent}`),
     games: () => [...container.querySelectorAll(".games button.open")].map((node) => node.textContent),
     current: () => container.querySelector(".games li[aria-current=page] button.open")?.textContent,
-    notice: () => q(".main > .note.error").textContent,
+    notice: () => q(".oh-game-studio > .note.error").textContent,
     listNote: () => q(".start > .note").textContent,
     autoReload: () => q("input[name=auto-reload]"),
     start: (value) => submit("request", value),
@@ -1116,13 +1116,25 @@ describe("studio: one port per game, and the games list", () => {
     await settle();
     assert.deepEqual(studio.view.games(), ["Snake", "Maze"]);
     assert.equal(studio.view.current(), "Maze");
-    assert.equal(studio.view.q(".rail .conversation"), null, "the rail has no conversation buttons");
+    assert.ok(studio.view.q(".bar .games"), "the games are a row above the chat and the game");
+    assert.equal(studio.view.q(".bar .conversation"), null, "the row has no conversation buttons");
     studio.view.q('.games button.open[data-id="other"]').dispatchEvent(new Event("click"));
     await settle();
     assert.deepEqual(studio.navigations, [`${PAGE}/other`]);
     assert.equal(studio.view.q("h1").textContent, "Snake");
     assert.equal(studio.view.current(), "Snake");
     assert.equal(studio.view.frame().getAttribute("src"), "http://localhost:12002/");
+  });
+
+  it("fills the page's height while a game is open and gives it back on close", async () => {
+    const studio = await openStudio(local({}).options);
+    studio.container.style.height = "auto";
+    assert.equal(studio.container.style.height, "auto", "the start page keeps the page's own height");
+    studio.open(CONVERSATION);
+    await settle();
+    assert.equal(studio.container.style.height, "100%");
+    studio.close();
+    assert.equal(studio.container.style.height, "auto");
   });
 
   it("opens a game's conversation from the start page", async () => {

@@ -44,7 +44,7 @@ const STYLE = `
 .oh-game-studio .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .oh-game-studio form.row>input,.oh-game-studio form.row>textarea{flex:1;min-width:0}
 .oh-game-studio input,.oh-game-studio textarea{height:36px;padding:0 12px;border:1px solid var(--oh-border,#4b5468);border-radius:8px;background:var(--oh-color-base-secondary,#21252f);color:var(--oh-contrast,#fff);font:inherit;box-sizing:border-box}
-.oh-game-studio textarea{height:auto;min-height:72px;padding:8px 12px;resize:vertical}
+.oh-game-studio textarea{height:72px;padding:8px 12px;resize:none}
 .oh-game-studio input[type=checkbox]{height:auto;margin:0}
 .oh-game-studio label.toggle{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--oh-muted,#a3b0c4)}
 .oh-game-studio button{height:36px;padding:0 12px;border:1px solid var(--oh-border,#4b5468);border-radius:8px;background:var(--oh-color-base-secondary,#21252f);color:var(--oh-contrast,#fff);font:inherit;cursor:pointer}
@@ -65,20 +65,26 @@ const STYLE = `
 .oh-game-studio .games button.open:hover{background:none;text-decoration:underline}
 .oh-game-studio .games button.conversation{height:28px;margin-left:auto;font-size:12px}
 .oh-game-studio .games .meta{flex-basis:100%;font-size:12px;color:var(--oh-muted,#a3b0c4)}
-.oh-game-studio .studio{flex:1;display:grid;grid-template-columns:minmax(180px,220px) minmax(0,1fr);gap:16px}
-.oh-game-studio .rail,.oh-game-studio .main{display:flex;flex-direction:column;gap:12px;min-width:0}
-.oh-game-studio .rail .games{overflow:auto;max-height:75vh}
-.oh-game-studio .rail .games li{display:block}
-.oh-game-studio .rail .games .meta{display:block}
-.oh-game-studio .request{color:var(--oh-muted,#a3b0c4);white-space:pre-wrap;overflow-wrap:anywhere}
-@media (max-width:1100px){.oh-game-studio .studio{grid-template-columns:minmax(0,1fr)}.oh-game-studio .rail .games{max-height:160px}}
+.oh-game-studio.fill{height:100%;min-height:420px;overflow:hidden;container-type:inline-size}
+.oh-game-studio .bar{display:flex;align-items:center;gap:8px;min-width:0}
+.oh-game-studio .bar .games{flex:1;min-width:0;flex-direction:row;overflow-x:auto;padding-bottom:2px}
+.oh-game-studio .bar .games li{flex:0 0 auto;max-width:220px;flex-direction:column;align-items:flex-start;flex-wrap:nowrap;gap:0;padding:3px 10px}
+.oh-game-studio .bar .games button.open{max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oh-game-studio .bar .games .meta{flex-basis:auto;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oh-game-studio .bar .note:empty{display:none}
+.oh-game-studio .game-heading{display:flex;align-items:baseline;gap:12px;min-width:0}
+.oh-game-studio .game-heading h1{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oh-game-studio .request{flex:1;min-width:0;color:var(--oh-muted,#a3b0c4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oh-game-studio .note:empty{display:none}
 .oh-game-studio .spacer{flex:1}
-.oh-game-studio .columns{flex:1;display:grid;grid-template-columns:minmax(260px,380px) minmax(0,1fr);gap:16px;min-height:560px}
+.oh-game-studio .columns{flex:1;min-height:0;display:grid;grid-template-columns:minmax(280px,32%) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:16px}
+.oh-game-studio.fill .stage,.oh-game-studio.fill .stage iframe{min-height:0}
+@container (max-width:760px){.oh-game-studio .columns{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,2fr)}}
 .oh-game-studio .chat,.oh-game-studio .preview{display:flex;flex-direction:column;gap:8px;min-height:0}
 .oh-game-studio .chat-status{font-size:12px;font-weight:600}
 .oh-game-studio .chat-status[data-status=running],.oh-game-studio .chat-status[data-status=starting]{color:var(--oh-color-primary,#c9b974)}
 .oh-game-studio .chat-status[data-status=error]{color:var(--oh-danger,#e76a5e)}
-.oh-game-studio .messages{flex:1;min-height:240px;max-height:70vh;overflow:auto;list-style:none;padding:8px;display:flex;flex-direction:column;gap:6px;border:1px solid var(--oh-border-subtle,#383f50);border-radius:12px}
+.oh-game-studio .messages{flex:1;min-height:0;overflow:auto;list-style:none;padding:8px;display:flex;flex-direction:column;gap:6px;border:1px solid var(--oh-border-subtle,#383f50);border-radius:12px}
 .oh-game-studio .messages>li{flex-shrink:0}
 .oh-game-studio .message code{font-family:var(--oh-font-mono,ui-monospace,monospace);font-size:.9em}
 .oh-game-studio .message{padding:8px 10px;border-radius:8px;background:var(--oh-color-base-secondary,#21252f);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -558,7 +564,7 @@ function createGameList(scope, { host, studio, navigate, currentId = null }) {
           children.push(conversation);
         }
         const meta = [];
-        if (game.createdAt) meta.push(new Date(game.createdAt).toLocaleString());
+        if (game.createdAt) meta.push(new Date(game.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
         if (game.port && host.backend?.kind !== "cloud") meta.push(`localhost:${game.port}`);
         if (meta.length) children.push(element("span", { className: "meta", textContent: meta.join(" · ") }));
         const item = element("li", {}, children);
@@ -655,8 +661,10 @@ function mountStart({ host, container, navigate, studio }) {
 function mountStudioGame({ host, container, navigate, conversationId, studio, userUrls }) {
   const scope = createScope();
   const title = element("h1", { textContent: studio.games.get(conversationId)?.title ?? "Game" });
-  const request = element("p", { className: "request", textContent: studio.games.get(conversationId)?.request ?? "" });
+  const savedRequest = studio.games.get(conversationId)?.request ?? "";
+  const request = element("p", { className: "request", textContent: savedRequest, title: savedRequest });
   const newGame = button("New game", "primary");
+  newGame.classList.add("new-game");
   const games = createGameList(scope, { host, studio, navigate, currentId: conversationId });
   const openConversation = button("Open conversation");
   scope.on(newGame, "click", () => navigate(PAGE_PATH));
@@ -693,20 +701,16 @@ function mountStudioGame({ host, container, navigate, conversationId, studio, us
   const player = createPlayer(scope, { host, conversationId, userUrls, studio });
   const root = element("section", { className: "oh-game-studio" }, [
     element("style", { textContent: STYLE }),
-    element("div", { className: "studio" }, [
-      element("nav", { className: "rail" }, [newGame, element("h2", { textContent: "Your games" }), games.note, games.list]),
-      element("div", { className: "main" }, [
-        element("div", { className: "row" }, [title, element("span", { className: "spacer" }), openConversation]),
-        request,
-        notice,
-        element("div", { className: "columns" }, [
-          element("div", { className: "chat" }, [chatStatus, messages, chat.form, chat.status]),
-          element("div", { className: "preview" }, player.elements),
-        ]),
-      ]),
+    element("nav", { className: "bar" }, [newGame, games.list, games.note]),
+    element("div", { className: "game-heading" }, [title, request, openConversation]),
+    notice,
+    element("div", { className: "columns" }, [
+      element("div", { className: "chat" }, [chatStatus, messages, chat.form, chat.status]),
+      element("div", { className: "preview" }, player.elements),
     ]),
   ]);
-  root.querySelector(".rail").setAttribute("aria-label", "Games");
+  root.classList.add("fill");
+  root.querySelector(".bar").setAttribute("aria-label", "Your games");
 
   const addItem = (item) => {
     if (item.type === "status") {
@@ -734,8 +738,16 @@ function mountStudioGame({ host, container, navigate, conversationId, studio, us
     if (scope.disposed || !game) return;
     title.textContent = game.title;
     request.textContent = game.request ?? "";
+    request.title = game.request ?? "";
   });
 
+  // Canvas gives a page only a minimum height; while the studio is open its
+  // container takes the page's full height, so the chat and the game fill the window.
+  const previousHeight = container.style.height;
+  container.style.height = "100%";
+  scope.add(() => {
+    container.style.height = previousHeight;
+  });
   container.append(root);
   player.resolve();
   scope.add(() => root.remove());
