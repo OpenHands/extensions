@@ -153,6 +153,8 @@ interface CanvasExtensionHost {
     // Newer still (OpenHands/OpenHands#20287); feature-detect each.
     start?(options: { message: string }): Promise<{ conversationId: string }>;
     wake?(conversationId: string): Promise<void>;
+    exists?(conversationIds: string[]): Promise<string[]>;
+    delete?(conversationId: string): Promise<void>;
     watch?(
       conversationId: string,
       listener: (
@@ -226,6 +228,9 @@ export function activate(host) {
   - Items have stable ids and are never delivered twice. Messages carry finished text, not streaming deltas. A `step` is one agent action, with the same one-line title the chat shows; `paths` lists the workspace-relative files it created or edited, and is `[]` for any other action, terminal commands included.
   - `status` is `starting` while the sandbox or runtime is not ready, `running` while the agent works, `idle` when it waits for the user (finished, stopped or waiting for confirmation), `paused` when a Cloud sandbox paused while idle, `deleted` when the sandbox is gone for good and only the history is left, and `error` when the conversation is unknown or its runtime failed or cannot be reached. `watch` keeps reconnecting after an `error`, and picks a woken sandbox up by itself.
   - Everything up to and including the first `status` is history. Treat only later items as new, for example before reloading a preview.
+- **Checking and deleting conversations.** `exists` and `delete` come with OpenHands/OpenHands#20287 too; check each one separately.
+  - `exists(conversationIds)` resolves with the ids, in the given order, whose conversation was not deleted, in one request (at most 100 ids). A conversation whose Cloud sandbox is gone still exists: its status is `deleted` and its history is kept. Use it to drop your own records of conversations the user deleted in Canvas; keep them all when it rejects, and skip conversations started in the last minutes, which a Cloud backend may not list yet.
+  - `delete(conversationId)` deletes the conversation as Delete in the conversation list does (history, sandbox and list entry), and resolves also when it no longer exists. It never touches a local workspace folder. Call it only when the user asked to delete, after asking again.
 - **Sandbox lifecycle.** On Cloud a conversation's sandbox pauses after 20 idle minutes, at most 10 run per user (starting or resuming one pauses the oldest), and a sandbox is deleted after 10 days. Canvas owns this lifecycle; an App does not.
   - Never assume the sandbox runs: show the `status` from `watch`, and say what a `paused` or `deleted` conversation means.
   - Call `wake` only when the user opens a conversation's view or acts on it, never on a timer or for a list of conversations: each wake can pause another of the user's sandboxes.
