@@ -72,7 +72,7 @@ Treat the v1 contract as young and subject to change. Before substantial work, c
 - `src/routes/canvas-extension-page.tsx`
 - `docs/CANVAS_EXTENSIONS_TESTING.md`
 
-Do not invent planned surfaces such as conversation tabs, slots, themes, or visualizer replacement. Implement only contributions supported by the target version. Routed pages are the only implemented contribution in host API 1.
+Do not invent planned surfaces such as slots, themes, or visualizer replacement. Implement only contributions supported by the target version. Routed pages are the manifest contribution in host API 1; newer Canvas builds also offer conversation panels, conversation, workspace and storage members, which must be feature-detected (see `references/v1-contract.md`).
 
 ## Create the app package
 
