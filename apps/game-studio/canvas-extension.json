@@ -5,6 +5,7 @@
   "version": "0.3.0",
   "description": "Describe a game and watch the agent build it, with the chat beside the live game, or play it in a Game tab beside the conversation.",
   "entrypoint": "extension.js",
+  "icon": "icon.svg",
   "contributes": {
     "pages": [
       {
