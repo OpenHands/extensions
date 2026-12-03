@@ -84,6 +84,8 @@ try {
     const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
     const module = await import(url);
     URL.revokeObjectURL(url);
+    window.smoke.host = host;
+    window.smoke.activate = module.activate;
     window.smoke.holdUpload = (suffix, fail = false) => {
       const gate = { suffix, fail, entered: false };
       gate.released = new Promise((resolve) => { gate.release = resolve; });
@@ -284,6 +286,71 @@ try {
     } finally {
       await page.evaluate(() => window.smoke.held?.release());
     }
+  }
+  // The same editor on a Cloud host: App storage, and no Agent Server file API.
+  await page.evaluate(() => {
+    window.smoke.cleanup?.();
+    window.smoke.deactivate?.();
+    const values = new Map();
+    const store = window.smoke.storage = { values, fail: null, fileRequests: 0 };
+    const run = async (op, body) => {
+      if (store.fail?.op === op) throw new Error(store.fail.message);
+      return body();
+    };
+    window.smoke.deactivate = window.smoke.activate({
+      ...window.smoke.host,
+      backend: { id: "cloud-smoke", kind: "cloud", orgId: "org" },
+      storage: {
+        get: (key) => run("get", () => (values.has(key) ? JSON.parse(values.get(key)) : null)),
+        set: (key, value) => run("set", () => { values.set(key, JSON.stringify(value)); }),
+        delete: (key) => run("delete", () => { values.delete(key); }),
+        list: (prefix = "") => run("list", () => [...values.keys()].filter((key) => key.startsWith(prefix)).sort()),
+      },
+      agentServer: {
+        async request() {
+          store.fileRequests += 1;
+          throw new Error("no Agent Server file API");
+        },
+      },
+    });
+    window.smoke.cleanup = window.smoke.mount();
+  });
+  const storedRectangles = () => page.evaluate(() => {
+    const scene = window.smoke.storage.values.get("boards/default/scene");
+    return scene ? JSON.parse(scene).elements.filter((e) => e.type === "rectangle" && !e.isDeleted).length : 0;
+  });
+  try {
+    await ready();
+    await draw(400, 250);
+    await page.waitForFunction(() => window.smoke.storage.values.has("boards/default/meta"));
+    assert.equal(await storedRectangles(), 1);
+
+    // A rejected write shows in the status and the edit is retried later.
+    await page.evaluate(() => { window.smoke.storage.fail = { op: "set", message: "App storage holds at most 1000 keys." }; });
+    await draw(700, 250);
+    await page.waitForSelector(".whiteboard-app__status[data-state='error']");
+    assert.match(await page.textContent(".whiteboard-app__status"), /Save failed: App storage holds at most 1000 keys\./);
+    assert.equal(await storedRectangles(), 1);
+    await page.evaluate(() => { window.smoke.storage.fail = null; });
+    await draw(400, 450);
+    await page.waitForSelector(".whiteboard-app__status[data-state='saved']");
+    assert.equal(await storedRectangles(), 3);
+
+    // A rejected read shows an error with a retry.
+    await page.evaluate(() => {
+      window.smoke.cleanup();
+      window.smoke.storage.fail = { op: "get", message: "Storage is unavailable (503)" };
+      window.smoke.cleanup = window.smoke.mount();
+    });
+    await page.waitForSelector(".whiteboard-app__state[role='alert']");
+    assert.match(await page.textContent(".whiteboard-app__state"), /Unable to open the whiteboard: Storage is unavailable \(503\)/);
+    await page.evaluate(() => { window.smoke.storage.fail = null; });
+    await page.click(".whiteboard-app__state button");
+    await ready();
+    assert.equal(await page.evaluate(() => window.smoke.storage.fileRequests), 0);
+    console.log("Storage OK: autosave, rejected write, rejected read, no file API calls.");
+  } catch (error) {
+    errors.push(`storage: ${error.message}`);
   }
   if (errors.length) throw new Error(errors.join("\n"));
   console.log(`Blob smoke OK: render, draw, autosave, create board, dispose, remount (${Math.round(remountMs)} ms).`);

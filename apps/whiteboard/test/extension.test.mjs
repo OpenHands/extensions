@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseHTML } from "linkedom";
+import { fakeStorage } from "./fake-storage.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const MANIFEST = JSON.parse(readFileSync(join(here, "..", "canvas-extension.json"), "utf8"));
@@ -22,12 +23,12 @@ globalThis.document = document;
 
 const { activate, __testing } = await import(BUNDLE);
 
-function makeHost({ request = async () => ({ home: "/home/test" }) } = {}) {
+function makeHost({ request = async () => ({ home: "/home/test" }), storage, kind = "local" } = {}) {
   const registrations = new Map();
   const host = {
     apiVersion: "1",
     extension: { name: "whiteboard", version: MANIFEST.version, resolvedRef: "test" },
-    backend: { id: "local-test", kind: "local", orgId: null },
+    backend: { id: `${kind}-test`, kind, orgId: kind === "cloud" ? "org" : null },
     registerPage(id, mount) {
       assert.ok(!registrations.has(id), `${id} registered twice`);
       registrations.set(id, mount);
@@ -36,8 +37,16 @@ function makeHost({ request = async () => ({ home: "/home/test" }) } = {}) {
     navigate() {},
     agentServer: { request },
   };
+  // Canvas releases before App storage have no host.storage at all.
+  if (storage) host.storage = storage;
   return { host, registrations };
 }
+
+const mount = (registrations, navigations = []) => {
+  const container = document.createElement("div");
+  const cleanup = registrations.get("board")({ container, path: "", navigate: (path) => navigations.push(path) });
+  return { container, cleanup, navigations };
+};
 
 const waitFor = async (predicate, timeout = 2000) => {
   const start = Date.now();
@@ -176,6 +185,75 @@ describe("whiteboard bundle", () => {
     container.querySelector("button").click();
     await waitFor(() => navigations.length > 0);
     assert.match(navigations[0], /^\/extensions\/whiteboard\/boards\/untitled-board-[0-9a-z]{4}$/);
+  });
+
+  it("reads boards from host.storage on Cloud, never from the file API", async () => {
+    const requests = [];
+    const { storage, calls } = fakeStorage();
+    const { host, registrations } = makeHost({
+      kind: "cloud",
+      storage,
+      request: async (req) => {
+        requests.push(req);
+        throw new Error("no file API");
+      },
+    });
+    activate(host);
+    const { container, cleanup } = mount(registrations);
+    // Excalidraw cannot load under Node, so the page ends on its error state.
+    await waitFor(() => container.querySelector('[role="alert"]'));
+    assert.ok(calls.some(([op, key]) => op === "get" && key === "boards/default/scene"));
+    assert.ok(calls.some(([op, key]) => op === "get" && key === "boards/default/meta"));
+    assert.deepEqual(requests, []);
+    cleanup();
+    assert.equal(container.childElementCount, 0);
+  });
+
+  it("shows a rejected storage write when creating a board", async () => {
+    let failing = false;
+    const { storage } = fakeStorage({
+      fail: (op) => (failing && op === "set" ? new Error("App storage holds at most 1000 keys.") : null),
+    });
+    await storage.set("boards/default/meta", { title: "Default", archived: true });
+    failing = true;
+    const { host, registrations } = makeHost({ kind: "cloud", storage });
+    activate(host);
+    const { container, cleanup, navigations } = mount(registrations);
+    await waitFor(() => /All boards are archived/.test(container.textContent));
+    container.querySelector("button").click();
+    await waitFor(() => container.querySelector('[role="alert"]'));
+    assert.match(container.textContent, /Could not create a board: App storage holds at most 1000 keys\./);
+    assert.deepEqual(navigations, []);
+    cleanup();
+  });
+
+  it("copies a local Agent Server's boards into host.storage before reading", async () => {
+    const root = "/home/test/.openhands/apps/whiteboard/boards";
+    const files = {
+      [`${root}/default/meta.json`]: JSON.stringify({ title: "Default", archived: true }),
+      [`${root}/notes/meta.json`]: JSON.stringify({ title: "Notes", updatedAt: "2024-01-02T00:00:00.000Z" }),
+    };
+    const { storage, read } = fakeStorage();
+    const { host, registrations } = makeHost({
+      storage,
+      request: async (req) => {
+        if (req.path === "/api/file/home") return { home: "/home/test" };
+        if (req.path.startsWith("/api/file/search_subdirs")) return { items: [{ name: "default" }, { name: "notes" }] };
+        if (req.path.startsWith("/api/file/download")) {
+          const filePath = new URL(req.path, "http://x").searchParams.get("path");
+          if (filePath in files) return files[filePath];
+          throw Object.assign(new Error("Not Found"), { status: 404 });
+        }
+        throw new Error(`unexpected request: ${req.method} ${req.path}`);
+      },
+    });
+    activate(host);
+    const { navigations } = mount(registrations);
+    await waitFor(() => navigations.length > 0);
+    assert.deepEqual(navigations, ["/extensions/whiteboard/boards/notes"]);
+    assert.equal(read("boards/default/meta").archived, true);
+    assert.equal(read("boards/notes/meta").title, "Notes");
+    assert.deepEqual(read("legacy-import").skipped, []);
   });
 
   it("maps routes to board ids", () => {

@@ -18,7 +18,7 @@
   {
     "id": "whiteboard",
     "name": "Whiteboard",
-    "description": "An Excalidraw whiteboard whose boards are saved on the Agent Server.",
+    "description": "An Excalidraw whiteboard that autosaves your boards.",
     "source": "./apps/whiteboard",
     "manifest": "./apps/whiteboard/canvas-extension.json",
     "beta": true

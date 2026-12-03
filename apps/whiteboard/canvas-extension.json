@@ -2,8 +2,8 @@
   "schema_version": 1,
   "name": "whiteboard",
   "display_name": "Whiteboard",
-  "version": "0.2.0",
-  "description": "An Excalidraw whiteboard whose boards are saved on the Agent Server.",
+  "version": "0.3.0",
+  "description": "An Excalidraw whiteboard that autosaves your boards.",
   "entrypoint": "extension.js",
   "contributes": {
     "pages": [
