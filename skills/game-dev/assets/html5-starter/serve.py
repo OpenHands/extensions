@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Serve this directory on port 12000 (or the port given as the only argument)
-of every interface, with caching off.
+with caching off.
 
-Every interface (0.0.0.0) is needed so a Cloud sandbox's WORKER_1 URL reaches
-the server. "Cache-Control: no-store" makes Restart in the Game tab fetch the
+It listens on loopback (127.0.0.1) unless `--bind` says otherwise. A Cloud
+sandbox's WORKER_1 URL needs every interface: run it with `--bind 0.0.0.0`
+there. "Cache-Control: no-store" makes Restart in the Game tab fetch the
 latest files instead of a cached copy.
 """
 
+import argparse
 import functools
 import http.server
-import sys
 from pathlib import Path
 
 
@@ -19,6 +20,9 @@ class NoStoreHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
-port = int(sys.argv[1]) if len(sys.argv) > 1 else 12000
+parser = argparse.ArgumentParser(description="Serve the game with caching off.")
+parser.add_argument("port", nargs="?", type=int, default=12000)
+parser.add_argument("--bind", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
+args = parser.parse_args()
 handler = functools.partial(NoStoreHandler, directory=str(Path(__file__).resolve().parent))
-http.server.ThreadingHTTPServer(("0.0.0.0", port), handler).serve_forever()
+http.server.ThreadingHTTPServer((args.bind, args.port), handler).serve_forever()

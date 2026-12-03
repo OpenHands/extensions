@@ -27,7 +27,7 @@ The Game Studio App shows whatever is served on port 12000 in a **Game** tab bes
      && cp package/dist/phaser.min.js "$OLDPWD/game/vendor/" && cp package/LICENSE.md "$OLDPWD/game/vendor/phaser-LICENSE.md")
    ```
 
-   Without `serve.py`, use `python3 -m http.server 12000 --bind 0.0.0.0 --directory game` in step 3. It allows caching, so tell the user to hard-reload if **Restart** shows an old version.
+   Without `serve.py`, use `python3 -m http.server 12000 --bind <address> --directory game` in step 3, with the address step 3 gives. It allows caching, so tell the user to hard-reload if **Restart** shows an old version.
 
 2. **Write the game in `game/main.js`.** Rules:
    - Use the Phaser **3.90** API (not Phaser 4). Use Arcade physics unless the game needs something else.
@@ -40,11 +40,22 @@ The Game Studio App shows whatever is served on port 12000 in a **Game** tab bes
 3. **Serve it on port 12000, in the background.** Check first; start the server only if nothing answers:
 
    ```bash
-   curl -s -o /dev/null -w '%{http_code}\n' http://localhost:12000/
+   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12000/
+   ```
+
+   On OpenHands Cloud your context lists the hosts the user can reach a web application on ("The user has access to the following hosts for accessing a web application ..."), one of them for port 12000. There, listen on every interface so that host (the `WORKER_1` URL) reaches the server:
+
+   ```bash
+   nohup python3 game/serve.py --bind 0.0.0.0 > /tmp/game-server.log 2>&1 &
+   ```
+
+   If no host is listed for port 12000, you are on a local Agent Server: listen on loopback only, so the game is not reachable from the network:
+
+   ```bash
    nohup python3 game/serve.py > /tmp/game-server.log 2>&1 &
    ```
 
-   `serve.py` serves `game/` on `0.0.0.0:12000`, which the Cloud `WORKER_1` URL needs, and turns caching off so a reload shows the latest files. Never run it in the foreground: it does not exit. It serves files from disk, so edits need no server restart.
+   `serve.py` serves `game/` on port 12000 of `127.0.0.1`, or of the `--bind` address, and turns caching off so a reload shows the latest files. Never run it in the foreground: it does not exit. It serves files from disk, so edits need no server restart.
 
    If port 12000 is taken by something other than this game on a local machine, run `python3 game/serve.py <port>` with a free port and tell the user to enter `http://localhost:<port>` in the Game tab's URL field. On Cloud, always use port 12000: the Game tab shows `WORKER_1`.
 
@@ -52,12 +63,12 @@ The Game Studio App shows whatever is served on port 12000 in a **Game** tab bes
 
    ```bash
    node --check game/main.js
-   curl -s -o /dev/null -w '%{http_code}\n' http://localhost:12000/main.js
+   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12000/main.js
    ```
 
    Expect no syntax error and `200`. If you have a browser tool, open `http://localhost:12000/` and confirm that the canvas renders and the console shows no errors.
 
-5. **Tell the user** to open the **Game** tab beside the chat, press **Play** (or click the game) to give it the keyboard, and which keys to use. Without the Game Studio App, give them the URL instead: the `WORKER_1` host on Cloud, `http://localhost:12000` locally.
+5. **Tell the user** to open the **Game** tab beside the chat, press **Play** (or click the game) to give it the keyboard, and which keys to use. Without the Game Studio App, give them the URL instead: the `WORKER_1` host on Cloud, `http://localhost:12000` locally. If the Agent Server runs on another machine than the user's browser (for example reached through a port forward), the Game tab cannot find the game: tell the user to forward port 12000 as well and enter the forwarded address, such as `http://localhost:12000`, in the Game tab's URL field.
 
 ## React to game feedback
 

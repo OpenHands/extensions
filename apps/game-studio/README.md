@@ -15,7 +15,8 @@ and the path `apps/game-studio`. Enable the [`game-dev` skill](../../skills/game
 The App adds a **Game** tab to every conversation. It shows the game in a frame:
 
 - On OpenHands Cloud, the frame opens the conversation's `WORKER_1` URL (port 12000 of its sandbox). Until the sandbox reports one, the tab says so and offers **Retry**.
-- On a local Agent Server there are no preview URLs, so the frame opens `http://localhost:12000`.
+- On a local Agent Server there are no preview URLs, so the frame opens `http://localhost:12000`. If Agent Canvas itself is served from that origin, the tab refuses it and asks for the game's URL.
+- A local backend can also be an Agent Server on another machine, reached through a port forward. It has no preview URLs either, and `http://localhost:12000` is then your own machine: forward port 12000 too and enter the forwarded address in the URL field.
 - The URL field changes the address, for example to another port. The App remembers it for that conversation until Canvas reloads. Clear the field and press **Open** to go back to the default.
 
 The controls:

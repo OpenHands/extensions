@@ -249,6 +249,27 @@ describe("preview URL", () => {
     });
   }
 
+  it("keeps a URL the user entered while a slow WORKER_1 lookup was pending", async () => {
+    const lookup = deferred();
+    const { ui: view } = await mountPanel({ previews: () => lookup.promise });
+    assert.match(view.note(), /Looking for the game/);
+    view.submitUrl("http://127.0.0.1:8080/game/");
+    await settle();
+    assert.equal(view.frame().getAttribute("src"), "http://127.0.0.1:8080/game/");
+    lookup.resolve([{ name: "WORKER_1", url: WORKER_1 }]);
+    await settle();
+    assert.equal(view.frame().getAttribute("src"), "http://127.0.0.1:8080/game/");
+    assert.equal(view.urlInput().value, "http://127.0.0.1:8080/game/");
+    assert.match(view.note(), /URL you entered/);
+  });
+
+  it("does not frame the local default when Agent Canvas itself runs there", async () => {
+    globalThis.location = { origin: "http://localhost:12000" };
+    const { ui: view } = await mountPanel({ kind: "local", previews: async () => [] });
+    assert.equal(view.frame()?.getAttribute("src"), undefined);
+    assert.match(view.note(), /Agent Canvas itself/);
+  });
+
   it("rejects a user URL on Canvas's own origin", async () => {
     globalThis.location = { origin: "https://canvas.example.test" };
     const { ui: view } = await mountPanel();

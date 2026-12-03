@@ -167,7 +167,11 @@ function mountGame({ host, container, conversationId, userUrls }) {
     if (host.backend?.kind === "cloud") {
       show("", `${failure}No preview URL yet: the sandbox may still be starting. Press Retry, or enter the game's URL.`, Boolean(failure));
     } else {
-      show(LOCAL_PREVIEW_URL, `${failure}Local Agent Server: the game is served on port 12000 of this machine.`, Boolean(failure));
+      try {
+        show(parsePreviewUrl(LOCAL_PREVIEW_URL), `${failure}Local Agent Server: the game is served on port 12000 of this machine. If the Agent Server runs on another machine, enter the game's URL.`, Boolean(failure));
+      } catch (error) {
+        show("", `${failure}${errorMessage(error)} Enter the game's URL.`, true);
+      }
     }
   }
 
