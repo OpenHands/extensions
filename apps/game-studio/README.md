@@ -19,7 +19,7 @@ Open **Game Studio** in the navigation (`/extensions/game-studio/studio`). It as
    - **Top: your games**, in a row, newest first, the open one marked, each with when you made it and, locally, its address. Click one to switch; **New game** goes back to the first screen. Below the row, the game's title and your full request.
    - **Left: the chat.** Your messages and the agent's, and each agent action as one compact line, such as `Edit godot/main.gd`. Above it, the agent's status: *Starting*, *Working*, *Waiting for you*, *Paused*, *Deleted* or *Error*. Below it, a box to send the agent more messages (Enter sends). The full steps, with their output, stay in the conversation: **Open conversation** shows it in Canvas.
    - **Right: the game**, in the same player as the Game tab (Play, Restart, Fullscreen, the URL field). When the App is narrower than 760 px, the chat goes above the game.
-3. The first screen lists your games too, each with a **Conversation** button that opens its conversation in Canvas.
+3. The first screen lists your games too, each with a **Conversation** button that opens its conversation in Canvas, and a **Delete** button.
 
 Your games are saved with `host.storage` (user scope) as `games/<conversation id>` with `{ title, request, createdAt, port }`; the title is the first six words of your request. Games saved by version 0.2.0 have no `request` or `port`. Without `host.storage`, or if saving fails, the list keeps the game until Canvas reloads and the page says so. A conversation id that is not a valid storage key segment (1 to 250 of `A-Z a-z 0-9 . _ -`) is kept in memory only.
 
@@ -28,6 +28,15 @@ Your games are saved with `host.storage` (user scope) as `games/<conversation id
 The page and the Game tab follow the conversation with `host.conversation.watch` and load the game again when the agent finishes a turn (its status goes from *Working* to *Waiting for you*), or edits a file under `game/` with its file editor. A Godot export rewrites `game/` from a terminal command, which Canvas does not report as a file edit, so a Godot game reloads at the end of the turn. A burst of edits loads it once, a second after the last one. `watch` first replays the conversation's history and then sends the current status, so the App counts only the items after that first status: opening a game does not reload it for edits it already had. Turn **Auto-reload** off to play without interruptions; turning it off also cancels a pending reload.
 
 A reload makes a new frame, like **Restart**, so the game starts over. If there is no game URL yet (on Cloud before the sandbox reports `WORKER_1`), a reload looks for it again.
+
+### Deleting a game
+
+A game and its conversation go together (with a Canvas that has `host.conversation.exists` and `delete`):
+
+- **Delete in Game Studio** (on the first screen, or on the game's page) asks once more ("Delete game and conversation?", for 5 seconds), then deletes the conversation through Canvas, as Delete in the conversation list does, and removes the game. If the delete fails, the game stays and the page says why.
+- **Delete the conversation in Canvas**, and the game leaves Game Studio the next time it shows your games: it asks Canvas which conversations still exist (one request per 100 games) and removes the others from your list and from storage. A game younger than two minutes is never removed this way, since its conversation may still be starting. Opening a deleted game's page says the game was deleted, and nothing is woken.
+
+Without those Canvas members there is no **Delete** button and games are never removed. A Cloud sandbox deleted after 10 days is not a deleted conversation: the game stays, as below.
 
 ### Paused and deleted games
 

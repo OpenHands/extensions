@@ -45,12 +45,14 @@ function makeHost({
   start,
   watch,
   wake,
-  conversation = { getPreviewUrls: previews, send, start, watch, wake },
+  exists,
+  remove,
+  conversation = { getPreviewUrls: previews, send, start, watch, wake, exists, delete: remove },
   storage,
 } = {}) {
   const pages = new Map();
   const conversationPanels = new Map();
-  const calls = { previews: [], send: [], start: [], watch: [], wake: [], navigate: [] };
+  const calls = { previews: [], send: [], start: [], watch: [], wake: [], exists: [], delete: [], navigate: [] };
   const host = {
     apiVersion: "1",
     extension: { name: "game-studio", version: MANIFEST.version, resolvedRef: "test" },
@@ -93,6 +95,18 @@ function makeHost({
       host.conversation.wake = (id) => {
         calls.wake.push(id);
         return conversation.wake(id);
+      };
+    }
+    if (conversation.exists) {
+      host.conversation.exists = (ids) => {
+        calls.exists.push(ids);
+        return conversation.exists(ids);
+      };
+    }
+    if (conversation.delete) {
+      host.conversation.delete = (id) => {
+        calls.delete.push(id);
+        return conversation.delete(id);
       };
     }
     if (conversation.watch) {
@@ -1408,5 +1422,125 @@ describe("studio: lifecycle and older Canvas", () => {
   it("refuses a nested studio route", async () => {
     const { container } = await openStudio(studioHost().options, "a/b");
     assert.match(container.textContent, /Unknown Game Studio page/);
+  });
+});
+
+describe("studio: deleted conversations", () => {
+  const OLD = 1;
+  const saved = (extra = {}) => ({
+    [`games/${CONVERSATION}`]: { title: "Maze", request: "a maze", createdAt: OLD },
+    "games/gone-1": { title: "Pong", request: "pong", createdAt: OLD },
+    ...extra,
+  });
+  const only = (...ids) => async (asked) => asked.filter((id) => ids.includes(id));
+
+  it("drops a game whose conversation was deleted, from the list and from storage", async () => {
+    const storage = makeStorage({ entries: saved() });
+    const { view, calls } = await openStudio(studioHost({ storage, exists: only(CONVERSATION) }).options);
+    await settle();
+    assert.deepEqual(view.games(), ["Maze"]);
+    assert.deepEqual(calls.exists, [[CONVERSATION, "gone-1"]]);
+    assert.equal(storage.data.has("games/gone-1"), false);
+    assert.equal(storage.data.has(`games/${CONVERSATION}`), true);
+  });
+
+  it("keeps a game younger than two minutes even if Canvas does not know it yet", async () => {
+    const storage = makeStorage({ entries: saved({ "games/new-1": { title: "Fresh", createdAt: Date.now() } }) });
+    const { view, calls } = await openStudio(studioHost({ storage, exists: only(CONVERSATION) }).options);
+    await settle();
+    assert.deepEqual(view.games(), ["Fresh", "Maze"]);
+    assert.ok(!calls.exists.flat().includes("new-1"), "a young game is not asked about");
+  });
+
+  it("asks about at most 100 games per call", async () => {
+    const entries = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`games/c${i}`, { title: `G${i}`, createdAt: OLD }]));
+    const { calls } = await openStudio(studioHost({ storage: makeStorage({ entries }), exists: async (ids) => ids }).options);
+    await settle();
+    assert.deepEqual(calls.exists.map((ids) => ids.length), [100, 50]);
+  });
+
+  it("keeps every game when Canvas cannot tell", async () => {
+    const storage = makeStorage({ entries: saved() });
+    const { view } = await openStudio(studioHost({ storage, exists: async () => { throw new Error("offline"); } }).options);
+    await settle();
+    assert.deepEqual(view.games().sort(), ["Maze", "Pong"]);
+    assert.equal(storage.data.size, 2);
+  });
+
+  it("says a deleted game's page is gone, without waking or following it", async () => {
+    const storage = makeStorage({ entries: saved() });
+    const wake = async () => {};
+    const { view, calls } = await openStudio(studioHost({ storage, wake, exists: only(CONVERSATION) }).options, "gone-1");
+    await settle();
+    assert.equal(view.q("h1").textContent, "This game was deleted");
+    assert.equal(view.frame(), null);
+    assert.deepEqual(calls.wake, []);
+    assert.deepEqual(calls.watch, []);
+    assert.equal(storage.data.has("games/gone-1"), false);
+    assert.equal(view.button("Delete"), undefined);
+  });
+
+  it("deletes a game and its conversation from the first screen, after asking again", async () => {
+    const storage = makeStorage({ entries: saved() });
+    const { view, calls } = await openStudio(studioHost({ storage, exists: async (ids) => ids, remove: async () => {} }).options);
+    await settle();
+    const remove = () => view.q(`.games button[aria-label="Delete Pong and its conversation"]`);
+    remove().dispatchEvent(new Event("click"));
+    await settle();
+    assert.equal(remove().textContent, "Delete game and conversation?");
+    assert.deepEqual(calls.delete, [], "the first click only asks");
+    remove().dispatchEvent(new Event("click"));
+    await settle();
+    await settle();
+    assert.deepEqual(calls.delete, ["gone-1"]);
+    assert.deepEqual(view.games(), ["Maze"]);
+    assert.equal(storage.data.has("games/gone-1"), false);
+  });
+
+  it("deletes the open game and its conversation, then goes back to the first screen", async () => {
+    const storage = makeStorage({ entries: saved() });
+    const { view, calls, navigations } = await openStudio(studioHost({ storage, exists: async (ids) => ids, remove: async () => {} }).options, CONVERSATION);
+    await settle();
+    const remove = view.q(".game-heading button.delete");
+    remove.dispatchEvent(new Event("click"));
+    remove.dispatchEvent(new Event("click"));
+    await settle();
+    await settle();
+    assert.deepEqual(calls.delete, [CONVERSATION]);
+    assert.deepEqual(navigations, [PAGE]);
+    assert.equal(storage.data.has(`games/${CONVERSATION}`), false);
+  });
+
+  it("keeps the game and says why when the delete fails", async () => {
+    const storage = makeStorage({ entries: saved() });
+    const remove = async () => { throw new Error("Forbidden"); };
+    const { view } = await openStudio(studioHost({ storage, exists: async (ids) => ids, remove }).options);
+    await settle();
+    const node = view.q(`.games button[aria-label="Delete Pong and its conversation"]`);
+    node.dispatchEvent(new Event("click"));
+    node.dispatchEvent(new Event("click"));
+    await settle();
+    await settle();
+    assert.deepEqual(view.games().sort(), ["Maze", "Pong"]);
+    assert.equal(storage.data.has("games/gone-1"), true);
+    assert.match(view.listNote(), /Could not delete Pong: Forbidden/);
+  });
+
+  it("offers no Delete without host.conversation.delete", async () => {
+    const { view } = await openStudio(studioHost({ storage: makeStorage({ entries: saved() }) }).options);
+    await settle();
+    assert.equal(view.q(".games button.delete"), null);
+  });
+
+  it("goes back to Delete when the second click does not come", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { view, calls } = await openStudio(studioHost({ storage: makeStorage({ entries: saved() }), remove: async () => {} }).options);
+    const node = view.q(".games button.delete");
+    node.dispatchEvent(new Event("click"));
+    assert.equal(node.textContent, "Delete game and conversation?");
+    t.mock.timers.tick(5000);
+    assert.equal(node.textContent, "Delete");
+    node.dispatchEvent(new Event("click"));
+    assert.deepEqual(calls.delete, []);
   });
 });

@@ -26,6 +26,12 @@ const START_PREFIX = "Make this game in Game Studio:";
 const PAGE_PATH = "/extensions/game-studio/studio";
 const GAMES_PREFIX = "games/";
 const RELOAD_DELAY_MS = 1000;
+// host.conversation.exists takes at most this many ids per call.
+const EXISTS_BATCH = 100;
+// A game this young is never dropped: its conversation may still be starting.
+const PRUNE_MIN_AGE_MS = 2 * 60 * 1000;
+// A Delete button asks again for this long, then goes back to "Delete".
+const CONFIRM_MS = 5000;
 const TITLE_WORDS = 6;
 const TITLE_LENGTH = 60;
 const STATUS_LABELS = {
@@ -54,6 +60,7 @@ const STYLE = `
 .oh-game-studio button{height:36px;padding:0 12px;border:1px solid var(--oh-border,#4b5468);border-radius:8px;background:var(--oh-color-base-secondary,#21252f);color:var(--oh-contrast,#fff);font:inherit;cursor:pointer}
 .oh-game-studio button.primary{border-color:transparent;background:var(--oh-color-primary,#c9b974);color:var(--oh-accent-foreground,#0b0e14)}
 .oh-game-studio button:hover{background:var(--oh-surface-raised,#2c313f)}
+.oh-game-studio button.danger{border-color:var(--oh-danger,#e76a5e);color:var(--oh-danger,#e76a5e)}
 .oh-game-studio button.primary:hover{background:var(--oh-color-primary,#c9b974);opacity:.8}
 .oh-game-studio button:disabled,.oh-game-studio input:disabled,.oh-game-studio textarea:disabled{cursor:not-allowed;opacity:.5}
 .oh-game-studio .note,.oh-game-studio .hint,.oh-game-studio .status{font-size:12px;color:var(--oh-muted,#a3b0c4)}
@@ -555,6 +562,56 @@ function createGames(host) {
       }
       return null;
     },
+    /** Forgets a game, in memory and in storage; a failed storage delete is left to the next prune. */
+    async forget(id) {
+      games.delete(id);
+      this.notices.delete(id);
+      const storage = storageOf(host);
+      if (storage && typeof storage.delete === "function" && storableId(id)) {
+        await storage.delete(`${GAMES_PREFIX}${id}`).catch(() => {});
+      }
+    },
+    /**
+     * Forgets the games whose conversation was deleted (in Canvas or elsewhere),
+     * except games younger than PRUNE_MIN_AGE_MS. Keeps every game when Canvas
+     * cannot tell (no `exists`, or it failed). Resolves with the forgotten ids.
+     */
+    async prune() {
+      const exists = host.conversation?.exists;
+      if (typeof exists !== "function") return [];
+      const ids = [...games].filter(([, game]) => Date.now() - game.createdAt >= PRUNE_MIN_AGE_MS).map(([id]) => id);
+      const gone = [];
+      for (let start = 0; start < ids.length; start += EXISTS_BATCH) {
+        const batch = ids.slice(start, start + EXISTS_BATCH);
+        let kept;
+        try {
+          kept = new Set(await exists(batch));
+        } catch {
+          return gone;
+        }
+        for (const id of batch) {
+          if (kept.has(id)) continue;
+          gone.push(id);
+          await this.forget(id);
+        }
+      }
+      return gone;
+    },
+    /** Whether Canvas says this game's conversation was deleted; false when it cannot tell. */
+    async isGone(id) {
+      const exists = host.conversation?.exists;
+      if (typeof exists !== "function") return false;
+      try {
+        return !(await exists([id])).includes(id);
+      } catch {
+        return false;
+      }
+    },
+    /** Deletes the game's conversation through Canvas, then forgets the game. */
+    async remove(id) {
+      await host.conversation.delete(id);
+      await this.forget(id);
+    },
     async add(id, record) {
       games.set(id, record);
       const storage = storageOf(host);
@@ -568,6 +625,47 @@ function createGames(host) {
       }
     },
   };
+}
+
+const canDelete = (host) => typeof host.conversation?.delete === "function";
+
+/**
+ * A Delete button that asks again before it acts: the first click turns it into
+ * "Delete game and conversation?" for CONFIRM_MS, the second runs `action`.
+ * `onError` gets the message of a failed delete.
+ */
+function createDeleteButton(scope, { label, onDelete, onError }) {
+  const node = button("Delete", "delete");
+  node.setAttribute("aria-label", `Delete ${label} and its conversation`);
+  let timer = null;
+  const disarm = () => {
+    clearTimeout(timer);
+    timer = null;
+    node.textContent = "Delete";
+    node.classList.remove("danger");
+  };
+  scope.add(() => clearTimeout(timer));
+  scope.on(node, "click", async () => {
+    if (node.disabled) return;
+    if (!timer) {
+      node.textContent = "Delete game and conversation?";
+      node.classList.add("danger");
+      timer = setTimeout(disarm, CONFIRM_MS);
+      return;
+    }
+    disarm();
+    node.disabled = true;
+    node.textContent = "Deleting...";
+    try {
+      await onDelete();
+    } catch (error) {
+      if (scope.disposed) return;
+      node.disabled = false;
+      node.textContent = "Delete";
+      onError(`Could not delete ${label}: ${errorMessage(error)}`);
+    }
+  });
+  return node;
 }
 
 /**
@@ -592,6 +690,16 @@ function createGameList(scope, { host, studio, navigate, currentId = null }) {
           conversation.setAttribute("aria-label", `Open the conversation of ${game.title}`);
           scope.on(conversation, "click", () => host.navigate(`/conversations/${encodeURIComponent(id)}`));
           children.push(conversation);
+          if (canDelete(host)) {
+            children.push(createDeleteButton(scope, {
+              label: game.title,
+              onDelete: async () => {
+                await studio.remove(id);
+                if (!scope.disposed) render();
+              },
+              onError: (text) => render(text, true),
+            }));
+          }
         }
         const meta = [];
         if (game.createdAt) meta.push(new Date(game.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
@@ -612,7 +720,8 @@ function createGameList(scope, { host, studio, navigate, currentId = null }) {
     }
     if (!studio.games.size) note.textContent = "Loading your games...";
     else render();
-    return studio.load().then(
+    // A game whose conversation was deleted in Canvas leaves the list too.
+    return studio.load().then(() => studio.prune()).then(
       () => !scope.disposed && render(),
       (error) => !scope.disposed && render(`Could not load your saved games: ${errorMessage(error)}`, true),
     );
@@ -701,6 +810,19 @@ function mountStudioGame({ host, container, navigate, conversationId, studio, us
   scope.on(openConversation, "click", () => host.navigate(`/conversations/${encodeURIComponent(conversationId)}`));
   const notice = element("p", { className: "note error", textContent: studio.notices.get(conversationId) ?? "" });
   studio.notices.delete(conversationId);
+  const headingButtons = [openConversation];
+  if (canDelete(host)) {
+    headingButtons.push(createDeleteButton(scope, {
+      label: "this game",
+      onDelete: async () => {
+        await studio.remove(conversationId);
+        if (!scope.disposed) navigate(PAGE_PATH);
+      },
+      onError: (text) => {
+        notice.textContent = text;
+      },
+    }));
+  }
 
   const chatStatus = element("p", { className: "chat-status", textContent: "Connecting..." });
   chatStatus.setAttribute("role", "status");
@@ -734,7 +856,7 @@ function mountStudioGame({ host, container, navigate, conversationId, studio, us
   const root = element("section", { className: "oh-game-studio" }, [
     element("style", { textContent: STYLE }),
     element("nav", { className: "bar" }, [newGame, games.list, games.note]),
-    element("div", { className: "game-heading" }, [title, request, openConversation]),
+    element("div", { className: "game-heading" }, [title, request, ...headingButtons]),
     notice,
     element("div", { className: "columns" }, [
       element("div", { className: "chat" }, [chatStatus, messages, chat.form, chat.status]),
@@ -775,8 +897,6 @@ function mountStudioGame({ host, container, navigate, conversationId, studio, us
     messages.append(entry);
     messages.scrollTop = messages.scrollHeight;
   };
-  followGame(scope, { host, conversationId, player, onItem: addItem });
-
   games.load().then(() => {
     const game = studio.games.get(conversationId);
     if (scope.disposed || !game) return;
@@ -793,23 +913,48 @@ function mountStudioGame({ host, container, navigate, conversationId, studio, us
     container.style.height = previousHeight;
   });
   container.append(root);
-  // Opening a game is the user's intent: wake its sandbox, then look for the game.
-  if (typeof host.conversation.wake === "function") {
-    player.setNote("Waking the game's sandbox...");
-    host.conversation.wake(conversationId).then(
-      () => {
-        if (!scope.disposed) player.resolve();
-      },
-      (error) => {
-        if (scope.disposed) return;
-        notice.textContent = `Could not wake this game's sandbox: ${errorMessage(error)}`;
-        player.resolve();
-      },
-    );
-  } else {
-    player.resolve();
-  }
   scope.add(() => root.remove());
+
+  /** The page for a game whose conversation was deleted: the game is gone too. */
+  const showGone = () => {
+    title.textContent = "This game was deleted";
+    request.textContent = "Its conversation was deleted, so Game Studio removed the game from your list.";
+    request.removeAttribute("title");
+    headingButtons.forEach((node) => node.remove());
+    root.querySelector(".columns").remove();
+    notice.textContent = "";
+    games.load();
+  };
+
+  const open = () => {
+    followGame(scope, { host, conversationId, player, onItem: addItem });
+    // Opening a game is the user's intent: wake its sandbox, then look for the game.
+    if (typeof host.conversation.wake === "function") {
+      player.setNote("Waking the game's sandbox...");
+      host.conversation.wake(conversationId).then(
+        () => {
+          if (!scope.disposed) player.resolve();
+        },
+        (error) => {
+          if (scope.disposed) return;
+          notice.textContent = `Could not wake this game's sandbox: ${errorMessage(error)}`;
+          player.resolve();
+        },
+      );
+    } else {
+      player.resolve();
+    }
+  };
+  if (typeof host.conversation.exists === "function") {
+    studio.isGone(conversationId).then(async (gone) => {
+      if (scope.disposed) return;
+      if (!gone) return open();
+      await studio.forget(conversationId);
+      if (!scope.disposed) showGone();
+    });
+  } else {
+    open();
+  }
   return () => scope.dispose();
 }
 
