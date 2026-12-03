@@ -28,18 +28,21 @@ const dataUrl = (code) => `data:text/javascript,${encodeURIComponent(code)}`;
 
 /* Compiles TSX the way @vitejs/plugin-react 6 does on the dev server (Oxc,
    development JSX) and runs it against the plugin's runtime and real React. */
-async function renderWithInspector(source, { root: projectRoot, file }) {
+async function renderWithInspector(source, { root: projectRoot, file, importSource = "react", runtimeUrl }) {
   const plugin = ohInspector();
   plugin.configResolved({ root: projectRoot });
+  const specifier = `${importSource}/jsx-dev-runtime`;
+  const id = plugin.resolveId(specifier, file);
+  assert.ok(id, `${specifier} is wrapped`);
   const runtime = plugin
-    .load(TAGGED_RUNTIME)
-    .replace('"react/jsx-dev-runtime"', JSON.stringify(import.meta.resolve("react/jsx-dev-runtime")));
+    .load(id)
+    .replace(JSON.stringify(specifier), JSON.stringify(runtimeUrl ?? import.meta.resolve("react/jsx-dev-runtime")));
   const { code } = await transformWithOxc(source, file, {
     lang: "tsx",
-    jsx: { runtime: "automatic", development: true },
+    jsx: { runtime: "automatic", development: true, importSource },
   });
-  assert.match(code, /react\/jsx-dev-runtime/);
-  const { App } = await import(dataUrl(code.replace(/(["'])react\/jsx-dev-runtime\1/, JSON.stringify(dataUrl(runtime)))));
+  assert.ok(code.includes(JSON.stringify(specifier)), code);
+  const { App } = await import(dataUrl(code.replace(JSON.stringify(specifier), JSON.stringify(dataUrl(runtime)))));
   return renderToStaticMarkup(createElement(App));
 }
 
@@ -84,6 +87,23 @@ describe("oh-inspector tagging", () => {
     const html = await renderWithInspector(source, { root: "/work/app", file: "/work/shared/App.tsx" });
     assert.match(html, /<main id="top" data-oh-source="\/work\/shared\/App.tsx:9">/);
   });
+
+  it("wraps a custom JSX import source (Emotion, MUI) and still calls its runtime", async () => {
+    // Stands in for @emotion/react/jsx-dev-runtime: React's runtime plus a mark.
+    const custom = `import { Fragment, jsxDEV as reactJsxDEV } from ${JSON.stringify(import.meta.resolve("react/jsx-dev-runtime"))};
+export { Fragment };
+export function jsxDEV(type, props, ...rest) {
+  return reactJsxDEV(type, typeof type === "string" ? { ...props, "data-custom": "" } : props, ...rest);
+}`;
+    const html = await renderWithInspector(source, {
+      root: "/work/app",
+      file: "/work/app/src/App.tsx",
+      importSource: "@emotion/react",
+      runtimeUrl: dataUrl(custom),
+    });
+    assert.match(html, /<main id="top" data-oh-source="src\/App.tsx:9" data-custom="">/);
+    assert.match(html, /<p class="note" data-oh-source="src\/App.tsx:11" data-custom="">/);
+  });
 });
 
 describe("oh-inspector on the dev server", () => {
@@ -112,11 +132,28 @@ describe("oh-inspector on the dev server", () => {
   });
 });
 
+describe("oh-inspector under Vitest (serve, mode test)", () => {
+  let server;
+  before(async () => {
+    server = await createServer(config({ mode: "test", server: { middlewareMode: true, ws: false } }));
+  });
+  after(() => server.close());
+
+  it("leaves the app's JSX and the page alone", async () => {
+    const { code } = await server.transformRequest("/src/App.tsx");
+    assert.doesNotMatch(code, /oh-inspector/);
+    const html = await server.transformIndexHtml("/", '<html><body><div id="root"></div></body></html>');
+    assert.doesNotMatch(html, /oh-inspector/);
+  });
+});
+
 describe("oh-inspector plugin hooks", () => {
   const plugin = ohInspector();
 
-  it("applies to the dev server only", () => {
-    assert.equal(plugin.apply, "serve");
+  it("applies to the dev server only, not to builds or tests", () => {
+    assert.equal(plugin.apply({}, { command: "serve", mode: "development" }), true);
+    assert.equal(plugin.apply({}, { command: "serve", mode: "test" }), false);
+    assert.equal(plugin.apply({}, { command: "build", mode: "production" }), false);
   });
 
   it("wraps the dev JSX runtime for app sources only", () => {
@@ -128,6 +165,16 @@ describe("oh-inspector plugin hooks", () => {
     assert.equal(plugin.resolveId("react/jsx-dev-runtime", undefined), null);
     assert.equal(plugin.resolveId("react/jsx-runtime", "/app/src/App.tsx"), null);
     assert.equal(plugin.resolveId("react", "/app/src/App.tsx"), null);
+  });
+
+  it("wraps another JSX import source's dev runtime, re-importing that same path", () => {
+    const id = plugin.resolveId("@emotion/react/jsx-dev-runtime", "/app/src/App.tsx");
+    assert.equal(id, "\0oh-inspector:jsx-dev-runtime:@emotion/react/jsx-dev-runtime");
+    assert.match(plugin.load(id), /from "@emotion\/react\/jsx-dev-runtime"/);
+    assert.equal(plugin.resolveId("@emotion/react/jsx-dev-runtime", id), null);
+    assert.equal(plugin.resolveId("@emotion/react/jsx-dev-runtime", "/app/node_modules/@mui/x/index.js"), null);
+    assert.equal(plugin.resolveId("@emotion/react/jsx-runtime", "/app/src/App.tsx"), null);
+    assert.equal(plugin.resolveId("./jsx-dev-runtime", "/app/src/App.tsx"), null);
   });
 });
 

@@ -23,6 +23,18 @@ globalThis.document = document;
 const canvasWindow = new EventTarget();
 canvasWindow.location = { origin: CANVAS_ORIGIN };
 globalThis.window = canvasWindow;
+// The window's "message" listeners, so tests can check that disposal removes them.
+const messageListeners = new Set();
+const addListener = canvasWindow.addEventListener.bind(canvasWindow);
+const removeListener = canvasWindow.removeEventListener.bind(canvasWindow);
+canvasWindow.addEventListener = (type, listener, options) => {
+  if (type === "message") messageListeners.add(listener);
+  addListener(type, listener, options);
+};
+canvasWindow.removeEventListener = (type, listener, options) => {
+  if (type === "message") messageListeners.delete(listener);
+  removeListener(type, listener, options);
+};
 
 const { activate } = await import(BUNDLE);
 
@@ -279,12 +291,19 @@ describe("live-builder panel", () => {
 
   it("rejects a picked element without a valid source location", async () => {
     const panel = await mountPanel();
-    for (const source of [undefined, "", "src/App.tsx", "src/App.tsx:abc", "a b.tsx:1", `${"a".repeat(600)}:1`]) {
+    for (const source of [undefined, "", "src/App.tsx", "src/App.tsx:abc", " a.tsx:1", "a\nb.tsx:1", "a\tb.tsx:1", `${"a".repeat(600)}:1`]) {
       buttonNamed(panel.container, "Pick").click();
       panel.fromFrame({ type: "oh-inspector:picked", source, selector: "div" });
       assert.match(text(panel.container, '[role="alert"]'), /without a valid source location/, String(source));
       assert.equal(text(panel.container, "code"), "Pick an element in the preview.");
     }
+  });
+
+  it("accepts a source path with spaces", async () => {
+    const panel = await mountPanel();
+    await pickElement(panel, "src/Price Card.tsx:3", "div.price");
+    assert.equal(text(panel.container, '[role="alert"]'), "");
+    assert.equal(text(panel.container, "code"), "src/Price Card.tsx:3 · div.price");
   });
 
   it("cancels picking from the button and on Escape in the preview", async () => {
@@ -404,6 +423,8 @@ describe("live-builder panel", () => {
     resolveLate([{ name: "WORKER_1", url: WORKER_URL }]);
     await tick();
     assert.equal(first.container.childElementCount, 0);
+    assert.equal(first.frame.src, "", "a preview URL resolved after disposal is not opened");
+    assert.equal(text(first.frame.parentElement.parentElement, '[role="status"]'), "Looking for the conversation's preview…");
     first.fromFrame({ type: "oh-inspector:picked", source: "src/App.tsx:1" });
 
     const second = await mountPanel({}, "conv-2");
@@ -413,6 +434,14 @@ describe("live-builder panel", () => {
     const third = await mountPanel({}, "conv-3");
     assert.equal(text(third.container, "code"), "Pick an element in the preview.");
     assert.equal(requestBox(third.container).input.value, "");
+  });
+
+  it("removes its message listener on disposal", async () => {
+    const before = messageListeners.size;
+    const panel = await mountPanel({ previews: async () => [{ name: "WORKER_1", url: WORKER_URL }] });
+    assert.equal(messageListeners.size, before + 1);
+    panel.unmount();
+    assert.equal(messageListeners.size, before);
   });
 
   it("cancels an open pick on disposal and ignores a send that settles afterwards", async () => {

@@ -19,7 +19,8 @@ const WIDTHS = [
 const PICK_ANSWER_TIMEOUT_MS = 2000;
 // The v1 managed-backend view uses the same frame sandbox.
 const FRAME_SANDBOX = "allow-forms allow-modals allow-popups allow-same-origin allow-scripts";
-const SOURCE = /^[^\s:][^\s]*:\d+$/;
+// "<path>:<line>"; the path may contain spaces but no other whitespace.
+const SOURCE = /^[^\s:](?:\S| )*:\d+$/;
 const MAX_SOURCE = 512;
 const MAX_SELECTOR = 200;
 
@@ -315,7 +316,7 @@ export function mountPanel(host, { container, conversationId }) {
 
   (async () => {
     let url = LOCAL_PREVIEW_URL;
-    let note = `No preview URL from the sandbox: showing ${LOCAL_PREVIEW_URL}. Change it above if the app runs elsewhere.`;
+    let note = `No preview URL from the sandbox: showing ${LOCAL_PREVIEW_URL}. If the Agent Server runs on another machine, enter the app's address above.`;
     try {
       const previews = await conversation.getPreviewUrls(conversationId);
       const worker = Array.isArray(previews) ? previews.find((preview) => preview?.name === "WORKER_1") : null;

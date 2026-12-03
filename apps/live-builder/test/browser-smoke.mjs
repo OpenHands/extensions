@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { createServer as createHttpServer } from "node:http";
+import { createServer as createHttpServer, request } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
@@ -22,6 +22,8 @@ const chrome = process.env.CHROME_PATH
     .find((path) => existsSync(path));
 if (!chrome) throw new Error("Chrome not found; set CHROME_PATH.");
 
+// Served as the live-builder skill says for a local Agent Server: on loopback,
+// with Vite's default allowedHosts.
 const server = await createServer({
   root: join(here, "fixture"),
   cacheDir: join(here, "..", "node_modules", ".vite-fixture"),
@@ -32,6 +34,16 @@ const server = await createServer({
 });
 await server.listen();
 const previewUrl = server.resolvedUrls.local[0];
+// Vite's DNS-rebinding check refuses a request for another host name.
+const statusFor = (host) => new Promise((resolve, reject) => {
+  const { hostname, port } = new URL(previewUrl);
+  request({ hostname, port, path: "/src/App.tsx", headers: { host } }, (response) => {
+    response.resume();
+    resolve(response.statusCode);
+  }).on("error", reject).end();
+});
+assert.equal(await statusFor("evil.example"), 403);
+assert.equal(await statusFor(new URL(previewUrl).host), 200);
 // Canvas stand-in: another loopback origin (a different port), so the frame is
 // cross-origin and Chrome's local network checks allow it.
 const canvas = createHttpServer((request, response) => {

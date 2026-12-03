@@ -5,7 +5,7 @@
      import ohInspector from "./oh-inspector.mjs";
      export default defineConfig({ plugins: [react(), ohInspector()] });
 
-   On the dev server only (never in `vite build`) it
+   On the dev server only (never in `vite build` or under Vitest) it
 
    1. tags every DOM element written in JSX with
       data-oh-source="<path relative to the Vite root>:<line>", and
@@ -15,9 +15,11 @@
    Tagging needs no parser. In development every React JSX compiler (Oxc in
    @vitejs/plugin-react 6, Babel, SWC, esbuild) emits jsxDEV calls that carry
    the element's source file and line. The plugin points the app's
-   `react/jsx-dev-runtime` imports at a small wrapper that copies that
-   location onto host elements ("div", "button", ...) and leaves components,
-   fragments and everything outside the app's own sources untouched.
+   `<jsxImportSource>/jsx-dev-runtime` imports (`react/jsx-dev-runtime`, or
+   for example `@emotion/react/jsx-dev-runtime`) at a small wrapper around
+   that same runtime that copies the location onto host elements ("div",
+   "button", ...) and leaves components, fragments and everything outside the
+   app's own sources untouched.
 
    Picker protocol, all messages to and from window.parent only:
      in   {type: "oh-inspector:pick"}      start picking (answered with
@@ -30,9 +32,15 @@
 const DEV_RUNTIME = "react/jsx-dev-runtime";
 const TAGGED_RUNTIME = "\0oh-inspector:jsx-dev-runtime";
 
-function taggedRuntime(root) {
+/* The wrapper's id: TAGGED_RUNTIME for React's runtime, and
+   TAGGED_RUNTIME:<specifier> for another JSX import source's. */
+function taggedId(source) {
+  return source === DEV_RUNTIME ? TAGGED_RUNTIME : `${TAGGED_RUNTIME}:${source}`;
+}
+
+function taggedRuntime(root, runtime) {
   const prefix = `${root.replace(/\\/g, "/").replace(/\/+$/, "")}/`;
-  return `import { Fragment, jsxDEV as reactJsxDEV } from ${JSON.stringify(DEV_RUNTIME)};
+  return `import { Fragment, jsxDEV as reactJsxDEV } from ${JSON.stringify(runtime)};
 const ROOT = ${JSON.stringify(prefix)};
 export { Fragment };
 export function jsxDEV(type, props, key, isStaticChildren, source, self) {
@@ -170,18 +178,21 @@ export default function ohInspector() {
   let root = "";
   return {
     name: "oh-inspector",
-    apply: "serve",
+    // The dev server, but not Vitest (also "serve", in mode "test"), so DOM
+    // tests and snapshots see no data-oh-source.
+    apply: (_, env) => env.command === "serve" && env.mode !== "test",
     // Before Vite's resolver, which would otherwise resolve the runtime first.
     enforce: "pre",
     configResolved(config) {
       root = config.root;
     },
     resolveId(source, importer) {
-      if (source !== DEV_RUNTIME || !importer || importer === TAGGED_RUNTIME) return null;
-      return importer.replace(/\\/g, "/").includes("/node_modules/") ? null : TAGGED_RUNTIME;
+      if (!/^[^./].*\/jsx-dev-runtime$/.test(source) || !importer || importer.startsWith(TAGGED_RUNTIME)) return null;
+      return importer.replace(/\\/g, "/").includes("/node_modules/") ? null : taggedId(source);
     },
     load(id) {
-      return id === TAGGED_RUNTIME ? taggedRuntime(root) : null;
+      if (id === TAGGED_RUNTIME) return taggedRuntime(root, DEV_RUNTIME);
+      return id.startsWith(`${TAGGED_RUNTIME}:`) ? taggedRuntime(root, id.slice(TAGGED_RUNTIME.length + 1)) : null;
     },
     transformIndexHtml() {
       return [
