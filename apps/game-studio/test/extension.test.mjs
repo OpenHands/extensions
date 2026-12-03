@@ -717,6 +717,23 @@ describe("studio: start a game", () => {
 });
 
 describe("studio: chat and live reload", () => {
+  it("shows an agent reply's bold and code as elements, never as HTML", async () => {
+    const fake = studioHost();
+    const { view, container } = await startGame(fake.options);
+    fake.watcher.emit(
+      { type: "message", id: "a", role: "agent", text: "Built **Star Catcher**: see `game/main.js` <img src=x onerror=alert(1)>" },
+      { type: "message", id: "u", role: "user", text: "keep **this** as typed" },
+    );
+    const [agent, user] = container.querySelectorAll(".messages > li");
+    assert.equal(agent.querySelector("strong").textContent, "Star Catcher");
+    assert.equal(agent.querySelector("code").textContent, "game/main.js");
+    assert.equal(agent.querySelector("img"), null);
+    assert.equal(agent.textContent, "Built Star Catcher: see game/main.js <img src=x onerror=alert(1)>");
+    assert.equal(user.querySelector("strong"), null);
+    assert.equal(user.textContent, "keep **this** as typed");
+    assert.ok(view.items().length === 2);
+  });
+
   it("shows the history as messages and compact steps without reloading the game", async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const fake = studioHost();

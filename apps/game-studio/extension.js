@@ -57,6 +57,8 @@ const STYLE = `
 .oh-game-studio .chat-status[data-status=running],.oh-game-studio .chat-status[data-status=starting]{color:var(--oh-color-primary,#c9b974)}
 .oh-game-studio .chat-status[data-status=error]{color:var(--oh-danger,#e76a5e)}
 .oh-game-studio .messages{flex:1;min-height:240px;max-height:70vh;overflow:auto;list-style:none;padding:8px;display:flex;flex-direction:column;gap:6px;border:1px solid var(--oh-border-subtle,#383f50);border-radius:12px}
+.oh-game-studio .messages>li{flex-shrink:0}
+.oh-game-studio .message code{font-family:var(--oh-font-mono,ui-monospace,monospace);font-size:.9em}
 .oh-game-studio .message{padding:8px 10px;border-radius:8px;background:var(--oh-color-base-secondary,#21252f);white-space:pre-wrap;overflow-wrap:anywhere}
 .oh-game-studio .message.user{align-self:flex-end;background:var(--oh-surface-raised,#2c313f)}
 .oh-game-studio .step{font-size:12px;color:var(--oh-muted,#a3b0c4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -87,6 +89,15 @@ function element(tag, properties = {}, children = []) {
   Object.assign(node, properties);
   node.append(...children);
   return node;
+}
+
+/** Agent replies are Markdown: show `**bold**` and `` `code` `` as such, everything else as plain text. */
+function inlineMarkdown(text) {
+  return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).filter(Boolean).map((part) => {
+    if (/^\*\*[^*\n]+\*\*$/.test(part)) return element("strong", { textContent: part.slice(2, -2) });
+    if (/^`[^`\n]+`$/.test(part)) return element("code", { textContent: part.slice(1, -1) });
+    return document.createTextNode(part);
+  });
 }
 
 const button = (label, className = "") => element("button", { type: "button", textContent: label, className });
@@ -590,7 +601,9 @@ function mountStudioGame({ host, container, navigate, conversationId, studio, us
     }
     let entry;
     if (item.type === "message") {
-      entry = element("li", { className: `message ${item.role === "user" ? "user" : "agent"}`, textContent: item.text });
+      entry = item.role === "user"
+        ? element("li", { className: "message user", textContent: item.text })
+        : element("li", { className: "message agent" }, inlineMarkdown(item.text));
     } else if (item.type === "step") {
       entry = element("li", { className: "step", textContent: item.summary, title: item.summary });
     } else {
