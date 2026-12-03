@@ -6,7 +6,11 @@ The agent builds an HTML5 game with [Phaser 3](https://phaser.io/) in `game/` at
 
 ## Triggers
 
-`game`, `phaser`, `space shooter`, `platformer`. Feedback messages from the Game tab start with "Game feedback" and requests from the Game Studio page with "Make this game in Game Studio", so they match the `game` trigger too.
+`game`, `phaser`, `godot`, `space shooter`, `platformer`. Feedback messages from the Game tab start with "Game feedback" and requests from the Game Studio page with "Make this game in Game Studio", so they match the `game` trigger too.
+
+## Godot
+
+When the request carries `Engine for this game: Godot 4` (the Game Studio page's **Godot 4** engine) or the user asks for Godot, the agent builds a Godot 4.4 project in `godot/` and exports it for the web into `game/`, which is served and reloaded like an HTML5 game. `scripts/godot_setup.py` installs the tools it needs: the Godot 4.4.1 editor from the official GitHub release, checked against the release's `SHA512-SUMS.txt`, and only the single-thread Web export templates, read out of the 1 GB template archive with HTTP range requests and checked by their zip CRCs (about 20 MB, 15 seconds). `assets/godot-starter/` is the starting project: Compatibility renderer, single-thread Web export preset writing to `../game/index.html`, and a small scene where you catch falling stars. An export takes about 10 seconds; the exported engine (`index.wasm`) is about 40 MB.
 
 ## HTML5 starter
 

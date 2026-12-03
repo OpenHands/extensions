@@ -653,6 +653,27 @@ describe("studio: start a game", () => {
     assert.equal(view.chatStatus().textContent, "Connecting...");
   });
 
+  it("offers HTML5 by default and Godot as the other engine", async () => {
+    const { view } = await openStudio(studioHost().options);
+    const engines = [...view.q(".engines").querySelectorAll("input[name=engine]")];
+    assert.deepEqual(engines.map((node) => [node.value, node.checked]), [["html5", true], ["godot", false]]);
+  });
+
+  it("asks for a Godot game when Godot is picked, and saves and shows the engine", async () => {
+    const fake = studioHost();
+    const studio = await openStudio(fake.options);
+    studio.view.q("input[name=engine][value=godot]").checked = true;
+    studio.view.q("input[name=engine][value=html5]").checked = false;
+    studio.view.start("pong");
+    await settle();
+    assert.deepEqual(studio.calls.start, [
+      { message: "Make this game in Game Studio:\n\npong\n\nEngine for this game: Godot 4\n\nPort for this game on a local Agent Server: 12001" },
+    ]);
+    const [[, value]] = fake.storage.calls.set;
+    assert.equal(value.engine, "godot");
+    assert.match(studio.view.q(".games li .meta").textContent, /^Godot · /);
+  });
+
   it("shows the error, keeps the text and adds no game when start rejects", async () => {
     const fake = studioHost({
       start: async () => {
