@@ -221,7 +221,7 @@ Use this approach for dependency-free Apps. Apply it only after inserting an App
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--oh-contrast, #FFF) 20%, transparent);
 }
 .acme-dashboard .button--primary {
-  border: 0; background: var(--oh-color-primary, #C9B974);
+  border: 0; background: var(--oh-color-primary, #FFFFFF);
   color: var(--oh-accent-foreground, #0B0E14); padding: 0 0.75rem;
 }
 @media (prefers-reduced-motion: reduce) {
