@@ -1,4 +1,4 @@
-"""The game-dev starter's serve.py listens on loopback unless told otherwise."""
+"""The game-dev skill's serve.py listens on loopback unless told otherwise."""
 
 import http.server
 import runpy
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-SERVE = Path(__file__).parent.parent / "skills/game-dev/assets/html5-starter/serve.py"
+SERVE = Path(__file__).parent.parent / "skills/game-dev/assets/serve.py"
 
 
 @pytest.mark.parametrize(

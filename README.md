@@ -150,7 +150,7 @@ Official skills and plugins for OpenHands — the open-source AI software engine
 | evidence-based-citations | skill | Back factual claims and field values with official, verifiable sources. Use when the user asks to fill fields, answer... | — |
 | flarglebargle | skill | A test skill that responds to the magic word 'flarglebargle' with a compliment. Use for testing skill activation and ... | — |
 | frontend-design | skill | Create distinctive, production-grade frontend interfaces with high design quality. Use this skill when the user asks ... | — |
-| game-dev | skill | Build or change a browser game that the user plays in the Agent Canvas Game tab - an HTML5 game with Phaser 3 in game... | — |
+| game-dev | skill | Build or change a browser game that the user plays in the Agent Canvas Game tab - a Godot 4 game exported for the web... | — |
 | github | skill | Interact with GitHub repositories, pull requests, issues, and workflows using the GITHUB_TOKEN environment variable a... | — |
 | github-actions | skill | Create, debug, and test GitHub Actions workflows and custom actions. Use when building CI/CD pipelines, automating wo... | — |
 | github-agents-md-maintainer | skill | Create an automation that keeps AGENTS.md current in one or more GitHub repositories. On a schedule an agent reads th... | `/agents-md:setup` |

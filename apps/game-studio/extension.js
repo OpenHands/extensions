@@ -23,9 +23,6 @@ const PREVIEW_NAME = "WORKER_1";
 const FEEDBACK_PREFIX = "Game feedback from the Game tab:";
 // The game-dev skill triggers on "game"; the user's words follow unchanged.
 const START_PREFIX = "Make this game in Game Studio:";
-// The game-dev skill reads this line; a game without it is HTML5 with Phaser.
-const GODOT_LINE = "Engine for this game: Godot 4";
-const ENGINES = [["html5", "HTML5 (Phaser)"], ["godot", "Godot 4"]];
 const PAGE_PATH = "/extensions/game-studio/studio";
 const GAMES_PREFIX = "games/";
 const RELOAD_DELAY_MS = 1000;
@@ -52,8 +49,7 @@ const STYLE = `
 .oh-game-studio form.row>input,.oh-game-studio form.row>textarea{flex:1;min-width:0}
 .oh-game-studio input,.oh-game-studio textarea{height:36px;padding:0 12px;border:1px solid var(--oh-border,#4b5468);border-radius:8px;background:var(--oh-color-base-secondary,#21252f);color:var(--oh-contrast,#fff);font:inherit;box-sizing:border-box}
 .oh-game-studio textarea{height:72px;padding:8px 12px;resize:none}
-.oh-game-studio input[type=checkbox],.oh-game-studio input[type=radio]{height:auto;margin:0}
-.oh-game-studio .engines{gap:16px}
+.oh-game-studio input[type=checkbox]{height:auto;margin:0}
 .oh-game-studio label.toggle{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--oh-muted,#a3b0c4)}
 .oh-game-studio button{height:36px;padding:0 12px;border:1px solid var(--oh-border,#4b5468);border-radius:8px;background:var(--oh-color-base-secondary,#21252f);color:var(--oh-contrast,#fff);font:inherit;cursor:pointer}
 .oh-game-studio button.primary{border-color:transparent;background:var(--oh-color-primary,#c9b974);color:var(--oh-accent-foreground,#0b0e14)}
@@ -497,10 +493,7 @@ function titleFrom(text) {
 
 const isGamePort = (port) => Number.isInteger(port) && port >= FIRST_GAME_PORT && port <= LAST_GAME_PORT;
 
-/**
- * A saved game: `request` and `port` are absent in games saved before version
- * 0.3.0; `engine` is "godot" for a Godot game and absent otherwise.
- */
+/** A saved game: `request` and `port` are absent in games saved before version 0.3.0. */
 function gameRecord(value) {
   const record = {
     title: typeof value?.title === "string" && value.title ? value.title : "Untitled game",
@@ -508,7 +501,6 @@ function gameRecord(value) {
   };
   if (typeof value?.request === "string" && value.request) record.request = value.request;
   if (isGamePort(value?.port)) record.port = value.port;
-  if (value?.engine === "godot") record.engine = "godot";
   return record;
 }
 
@@ -602,7 +594,6 @@ function createGameList(scope, { host, studio, navigate, currentId = null }) {
           children.push(conversation);
         }
         const meta = [];
-        if (game.engine === "godot") meta.push("Godot");
         if (game.createdAt) meta.push(new Date(game.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
         if (game.port && host.backend?.kind !== "cloud") meta.push(`localhost:${game.port}`);
         if (meta.length) children.push(element("span", { className: "meta", textContent: meta.join(" · ") }));
@@ -642,13 +633,9 @@ async function localPortAnswers(port) {
   }
 }
 
-/** The studio's first screen: describe a game, pick its engine, or reopen a game. */
+/** The studio's first screen: describe a game, or reopen one. */
 function mountStart({ host, container, navigate, studio }) {
   const scope = createScope();
-  const engines = ENGINES.map(([value, label], index) => {
-    const input = element("input", { type: "radio", name: "engine", value, checked: index === 0 });
-    return { input, label: element("label", { className: "toggle" }, [input, element("span", { textContent: label })]) };
-  });
   const request = createSendForm(scope, {
     field: "textarea",
     name: "request",
@@ -663,8 +650,7 @@ function mountStart({ host, container, navigate, studio }) {
       // Only a local game's port is on this machine; on Cloud the line is ignored.
       const local = host.backend?.kind !== "cloud" && typeof fetch === "function";
       const port = await studio.nextPort(local ? localPortAnswers : null);
-      const godot = engines.some(({ input }) => input.checked && input.value === "godot");
-      const message = `${START_PREFIX}\n\n${text}${godot ? `\n\n${GODOT_LINE}` : ""}${port ? `\n\n${PORT_LINE} ${port}` : ""}`;
+      const message = `${START_PREFIX}\n\n${text}${port ? `\n\n${PORT_LINE} ${port}` : ""}`;
       let conversationId;
       try {
         ({ conversationId } = await host.conversation.start({ message }));
@@ -675,7 +661,6 @@ function mountStart({ host, container, navigate, studio }) {
       // The conversation exists now, so the game is kept even if the page closed meanwhile.
       const record = { title: titleFrom(text), request: text, createdAt: Date.now() };
       if (port) record.port = port;
-      if (godot) record.engine = "godot";
       const saveError = await studio.add(conversationId, record);
       if (saveError) studio.notices.set(conversationId, `This game is not saved for later: ${saveError} It stays in your list until Canvas reloads.`);
       if (!scope.disposed) navigate(gamePath(conversationId));
@@ -687,8 +672,7 @@ function mountStart({ host, container, navigate, studio }) {
     element("style", { textContent: STYLE }),
     element("div", { className: "start" }, [
       element("h1", { textContent: "What game do you want to make?" }),
-      element("p", { className: "intro", textContent: "Describe it, pick an engine and press Start. The agent builds it in a new conversation: watch the chat beside the game, which reloads as it changes. Godot games take longer: each change is exported again." }),
-      element("div", { className: "row engines", role: "radiogroup", ariaLabel: "Engine" }, [element("span", { className: "note", textContent: "Engine" }), ...engines.map(({ label }) => label)]),
+      element("p", { className: "intro", textContent: "Describe it and press Start. The agent builds it with Godot in a new conversation: watch the chat beside the game, which reloads each time the agent finishes a change." }),
       request.form,
       request.status,
       element("h2", { textContent: "Your games" }),
