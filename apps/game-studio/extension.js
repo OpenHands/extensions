@@ -69,6 +69,7 @@ const STYLE = `
 .oh-game-studio .rail,.oh-game-studio .main{display:flex;flex-direction:column;gap:12px;min-width:0}
 .oh-game-studio .rail .games{overflow:auto;max-height:75vh}
 .oh-game-studio .rail .games li{display:block}
+.oh-game-studio .rail .games .meta{display:block}
 .oh-game-studio .request{color:var(--oh-muted,#a3b0c4);white-space:pre-wrap;overflow-wrap:anywhere}
 @media (max-width:1100px){.oh-game-studio .studio{grid-template-columns:minmax(0,1fr)}.oh-game-studio .rail .games{max-height:160px}}
 .oh-game-studio .spacer{flex:1}
