@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "name": "game-studio",
+  "display_name": "Game Studio",
+  "version": "0.1.0",
+  "description": "Play the game the agent is building in a Game tab beside the chat, and send it feedback.",
+  "entrypoint": "extension.js",
+  "contributes": {
+    "pages": [
+      {
+        "id": "studio",
+        "title": "Game Studio",
+        "path": "/studio",
+        "nav_label": "Game Studio",
+        "description": "Open a served HTML5 game by URL."
+      }
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "game-dev",
+  "version": "1.0.0",
+  "description": "Build or change a browser game that the user plays in the Agent Canvas Game tab - an HTML5 game with Phaser 3 in game/, served on port 12000.",
+  "author": {
+    "name": "OpenHands",
+    "email": "contact@all-hands.dev"
+  },
+  "homepage": "https://github.com/OpenHands/extensions",
+  "repository": "https://github.com/OpenHands/extensions",
+  "license": "MIT",
+  "keywords": [
+    "game",
+    "phaser",
+    "html5",
+    "canvas"
+  ]
+}

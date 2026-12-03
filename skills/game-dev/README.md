@@ -1,0 +1,28 @@
+# Game Dev
+
+Instructions for building and changing a browser game that the user plays beside the chat in Agent Canvas.
+
+The agent builds an HTML5 game with [Phaser 3](https://phaser.io/) in `game/` at the workspace root and serves it with `game/serve.py` on port 12000. The [Game Studio App](../../apps/game-studio/README.md) shows that port in a **Game** tab: the sandbox's `WORKER_1` URL on OpenHands Cloud, `http://localhost:12000` on a local Agent Server. Its **Send feedback** box sends messages that start with `Game feedback from the Game tab:`, which the skill tells the agent to treat as change requests.
+
+## Triggers
+
+`game`, `phaser`, `space shooter`, `platformer`. Feedback messages from the Game tab start with "Game feedback", so they match the `game` trigger too.
+
+## HTML5 starter
+
+`assets/html5-starter/` is the template the agent copies to `game/`. It is also a starting point for anyone who wants to write a Phaser game by hand:
+
+- `index.html` loads `vendor/phaser.min.js`, then `main.js`.
+- `main.js` is a small playable scene: move with the arrow keys or WASD, or click a spot, and collect the stars. Textures are drawn at runtime, so there are no image files.
+- `serve.py` serves the directory on `0.0.0.0:12000` (or a port given as its only argument) with `Cache-Control: no-store`, so a reload in the Game tab picks up the latest edit. It uses only the Python standard library, which the Agent Server image ships.
+- `vendor/phaser.min.js` is Phaser 3.90.0, the last Phaser 3 release, copied unmodified from the npm package (SHA-256 `e92ddef111ba42e92d316979c732311757093688ea1810591cb7aa2858eba7a7`). `vendor/phaser-LICENSE.md` is its MIT license.
+
+Phaser is vendored rather than loaded from a CDN so that the game needs no network access once served, works in sandboxes and browsers that block CDNs, and cannot change underneath a game. Run the starter with:
+
+```bash
+python3 skills/game-dev/assets/html5-starter/serve.py
+```
+
+and open `http://localhost:12000/`.
+
+Binding to every interface is what makes the Cloud `WORKER_1` URL work. On a local machine it also makes the game reachable from the local network; the server only serves the game's own directory.
