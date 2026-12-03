@@ -1,0 +1,38 @@
+name: Live Builder App
+
+on:
+  pull_request:
+    paths:
+      - "apps/live-builder/**"
+      - "skills/live-builder/**"
+      - "skills/canvas-extension-api/scripts/validate-extension.mjs"
+      - ".github/workflows/live-builder-app.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/live-builder/**"
+      - "skills/live-builder/**"
+      - ".github/workflows/live-builder-app.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/live-builder/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: apps/live-builder
+      # npm run check includes the headless Chrome smoke test, which uses the
+      # runner's preinstalled Google Chrome.
+      - run: npm run check
+        working-directory: apps/live-builder
+      - run: node skills/canvas-extension-api/scripts/validate-extension.mjs apps/live-builder
+      - name: Confirm the checked-in bundle is current
+        run: git diff --exit-code -- apps/live-builder/extension.js

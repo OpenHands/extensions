@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "name": "live-builder",
+  "display_name": "Live Builder",
+  "version": "0.1.0",
+  "description": "Preview the app the agent serves, pick an element and ask for a change to the file and line it came from.",
+  "entrypoint": "extension.js",
+  "contributes": {
+    "pages": [
+      {
+        "id": "live-builder",
+        "title": "Live Builder",
+        "path": "/live-builder",
+        "nav_label": "Live Builder",
+        "description": "Where to find the Live Builder panel beside the chat."
+      }
+    ]
+  }
+}

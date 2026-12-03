@@ -328,6 +328,19 @@
       ]
     },
     {
+      "name": "live-builder",
+      "source": "./skills/live-builder",
+      "description": "Connect a Vite + React app to the Live Builder App in Agent Canvas and edit the file and line of the element the user picked in the preview.",
+      "category": "design",
+      "keywords": [
+        "live-builder",
+        "vite",
+        "react",
+        "preview",
+        "agent-canvas"
+      ]
+    },
+    {
       "name": "github",
       "source": "./skills/github",
       "description": "Interact with GitHub repositories, pull requests, issues, and workflows using the GITHUB_TOKEN environment variable and GitHub CLI. Use when working with code hosted on GitHub or managing GitHub resources.",

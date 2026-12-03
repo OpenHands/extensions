@@ -8,6 +8,14 @@
     "beta": true
   },
   {
+    "id": "live-builder",
+    "name": "Live Builder",
+    "description": "Preview the app the agent serves, pick an element and ask for a change to the file and line it came from.",
+    "source": "./apps/live-builder",
+    "manifest": "./apps/live-builder/canvas-extension.json",
+    "beta": true
+  },
+  {
     "id": "vscode",
     "name": "VS Code",
     "description": "A managed full-height code-server editor for the selected Agent Canvas workspace.",

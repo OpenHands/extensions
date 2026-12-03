@@ -1,0 +1,19 @@
+{
+  "name": "live-builder",
+  "version": "1.0.0",
+  "description": "Connect a Vite + React app to the Live Builder App in Agent Canvas and edit the file and line of the element the user picked in the preview.",
+  "author": {
+    "name": "OpenHands",
+    "email": "contact@all-hands.dev"
+  },
+  "homepage": "https://github.com/OpenHands/extensions",
+  "repository": "https://github.com/OpenHands/extensions",
+  "license": "MIT",
+  "keywords": [
+    "live-builder",
+    "vite",
+    "react",
+    "preview",
+    "agent-canvas"
+  ]
+}
