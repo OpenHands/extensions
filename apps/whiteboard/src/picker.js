@@ -135,8 +135,9 @@ export function createBoardPicker({ store, boardId, openBoard, onArchived }) {
     const mine = ++generation;
     list.replaceChildren(note("Loading boards…"));
     let boards;
+    let skipped;
     try {
-      boards = await store.list();
+      [boards, skipped] = await Promise.all([store.list(), store.notImported()]);
     } catch (err) {
       if (mine === generation && !disposed) list.replaceChildren(note(`Could not list boards: ${err.message}`, true));
       return;
@@ -155,7 +156,9 @@ export function createBoardPicker({ store, boardId, openBoard, onArchived }) {
           if (!current) openBoard(board.id);
         },
       }, el("span", { text: current ? title : board.title })));
-    }));
+    }), ...skipped.map((board) => note(
+      `Not copied from the Agent Server: “${board.title}”. ${board.reason} Its files stay in ~/.openhands/apps/whiteboard/boards/${board.id}.`,
+    )));
   };
 
   // ------------------------------------------------------------ forms
@@ -251,7 +254,7 @@ export function createBoardPicker({ store, boardId, openBoard, onArchived }) {
     });
     const message = el("p", {
       class: `${C}__confirm`,
-      text: `Archive “${title}”? It leaves this list; its file stays on the Agent Server.`,
+      text: `Archive “${title}”? It leaves this list; nothing is deleted.`,
     });
     footer.replaceChildren(el("div", { style: "display:flex;flex-direction:column;gap:6px;width:100%" },
       message,
