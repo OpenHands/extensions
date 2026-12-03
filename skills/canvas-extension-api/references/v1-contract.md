@@ -150,6 +150,17 @@ interface CanvasExtensionHost {
   readonly conversation?: {
     getPreviewUrls(conversationId: string): Promise<{ name: string; url: string }[]>;
     send(conversationId: string, text: string): Promise<void>;
+    // Newer still (OpenHands/OpenHands#20287); feature-detect each.
+    start?(options: { message: string }): Promise<{ conversationId: string }>;
+    watch?(
+      conversationId: string,
+      listener: (
+        item:
+          | { type: "message"; id: string; role: "user" | "agent"; text: string }
+          | { type: "step"; id: string; summary: string; paths: string[] }
+          | { type: "status"; status: "starting" | "running" | "idle" | "error" },
+      ) => void,
+    ): () => void;
   };
   readonly workspace?: {
     list(
@@ -204,6 +215,12 @@ export function activate(host) {
 
 - **Panels.** `registerConversationPanel` adds a tab beside the chat in every conversation, after the built-in tabs, with the tab id `app:{extension-name}:{id}`. Register during activation; it is not declared in the manifest. Canvas and the Agent Server accept a manifest with no `contributes.pages`, but this skill's validator (`scripts/validate-extension.mjs`) still requires at least one routed page, so a panel-only App declares and registers one page (for example a short help page) to pass it. The `id` must be kebab-case, `title` non-empty and `mount` a function; a duplicate `id` fails activation. Canvas calls `mount` when the tab opens and again when the conversation changes, and calls the returned cleanup when the tab closes or the App is deactivated.
 - **Conversation.** `getPreviewUrls` returns the Cloud sandbox's `WORKER_1` / `WORKER_2` URLs (ports 12000 and 12001). A local Agent Server exposes none and returns `[]`, so offer a fallback such as `http://localhost:12000`. `send` posts a user message to the conversation; it rejects when the conversation's sandbox is gone (missing or errored) and, on Cloud, while the sandbox is paused or still starting: it does not resume a paused sandbox.
+- **Starting and following conversations.** `start` and `watch` come with OpenHands/OpenHands#20287, after the other members; check each one separately (`typeof host.conversation?.start === "function"`).
+  - `start({ message })` creates a conversation the way New Chat does: same backend, agent profile, model and default workspace. It then sends `message` as the first user message and resolves with the id that `/conversations/{id}` opens. On Cloud it waits until the sandbox task is ready. It rejects an empty message, and it rejects without creating anything once the App is deactivated.
+  - `watch(conversationId, listener)` first delivers the conversation's newest page of history, oldest first, then one current `status`, then each new item as it arrives. It stops when you call the returned function or the App is deactivated.
+  - Items have stable ids and are never delivered twice. Messages carry finished text, not streaming deltas. A `step` is one agent action, with the same one-line title the chat shows; `paths` lists the workspace-relative files it created or edited, and is `[]` for any other action, terminal commands included.
+  - `status` is `starting` while the sandbox or runtime is not ready, `running` while the agent works, `idle` when it waits for the user (finished, paused or waiting for confirmation), and `error` when the conversation is unknown or its runtime failed or cannot be reached. `watch` keeps reconnecting after an `error`.
+  - Everything up to and including the first `status` is history. Treat only later items as new, for example before reloading a preview.
 - **Workspace.** Paths are relative to the workspace root; absolute paths and `..` reject before any request. `list` returns a directory's direct children (at most 2,000 files below it, default exclusions such as `node_modules` and `.git` skipped) and allows 5 requests per second per conversation; identical calls in flight share one request and calls past the limit reject. On Cloud, `readText` uses the Cloud text endpoint, which returns `""` instead of rejecting when the file is missing, the sandbox is not running, or the file is not valid UTF-8, so `""` does not prove the file is empty. On a local Agent Server, `readText` downloads the file and decodes it as UTF-8 (invalid bytes become U+FFFD), and rejects for a missing file. `readBytes` reads exact bytes from the running sandbox and rejects when it cannot.
 - **Storage.** JSON values for the current user (`scope: "user"`, the default) or every member of the organization (`scope: "org"`). Keys are 1-256 characters of letters, digits, `.`, `_`, `-` and `/`, with no leading or trailing `/`, no empty, `.` or `..` segment, and each `/`-separated segment at most 250 characters (a local Agent Server stores a key as nested files named after its segments, the last one as `{segment}.json`). A segment other than the last may not end in `.json`: on a local Agent Server key `a` is the file `a.json`, so `a` and `a.json/b` cannot both exist, and Canvas and Cloud reject such keys. A value is at most 1 MiB as compact UTF-8 JSON. Canvas checks the `JSON.stringify` size, but Cloud measures its own re-encoding of the parsed value, which can be slightly longer (`1e-7` becomes `1e-07`), so keep values a little under the limit. Strings must be valid Unicode (no lone surrogates) and numbers finite; Cloud rejects other values with HTTP 422. Cloud keeps at most 1000 keys per App and owner. `get` returns `null` for an absent key and `delete` resolves for one. Calls on one key run in order, but nothing locks a read-modify-write across calls. On a local Agent Server values live under `~/.openhands/canvas-extensions/storage/{extension-name}/{scope}/`; both scopes are on that one machine.
 
