@@ -257,6 +257,21 @@ describe("BoardStore on host.storage", () => {
     assert.deepEqual(Object.keys((await reopened.load("default")).files).sort(), ["b", "c"]);
   });
 
+  it("rewrites an image another tab deleted when this tab still shows it", async () => {
+    const { host, read } = cloudHost();
+    const a = new BoardStore(host);
+    const b = new BoardStore(host);
+    await a.save("default", JSON.stringify(sceneWith({ x: image("x") })));
+    await b.load("default");
+    // Tab A removes the image; its save deletes the key.
+    await a.save("default", JSON.stringify(sceneWith()));
+    assert.equal(read("boards/default/files/x"), undefined);
+    // Tab B, still showing the image, saves an edit later.
+    await b.save("default", JSON.stringify(sceneWith({ x: image("x") }, [{ id: "r", type: "rectangle", version: 2 }])));
+    assert.deepEqual(read("boards/default/files/x"), image("x"));
+    assert.deepEqual(Object.keys((await new BoardStore(host).load("default")).files), ["x"]);
+  });
+
   it("shows an image whose key is missing as missing instead of failing the board", async () => {
     const { host, scopes } = cloudHost();
     await new BoardStore(host).save("default", JSON.stringify(sceneWith({ a: image("a"), b: image("b") })));
@@ -392,6 +407,25 @@ describe("copying Agent Server boards into host.storage", () => {
     assert.deepEqual((await store.list()).map((b) => b.title).sort(), ["Bare board", "Kept"]);
     assert.equal(read("boards/notes/scene"), undefined, "a board storage holds is not overwritten");
     assert.ok(server.requests.length > 0);
+  });
+
+  it("finishes a board whose metadata was not written before the copy failed", async () => {
+    let failing = true;
+    const files = {
+      ...legacyFiles(),
+      [`${ROOT}/plan/meta.json`]: JSON.stringify({ title: "Plan", createdAt: "2026-01-01", updatedAt: "2026-01-02", archived: true }),
+      [`${ROOT}/plan/board.excalidraw`]: JSON.stringify(sceneWith()),
+    };
+    const { host, read } = localHost(files, {
+      fail: (op, key) => (failing && op === "set" && key === "boards/plan/meta" ? new Error("503 Service Unavailable") : null),
+    });
+    const store = new BoardStore(host);
+    await assert.rejects(store.list(), /503/);
+    assert.ok(read("boards/plan/scene"), "the scene was copied before the failure");
+    failing = false;
+    assert.deepEqual((await store.list()).map((b) => b.title), ["Notes", "Bare board"], "the archived board stays archived");
+    assert.deepEqual(read("boards/plan/meta"), { title: "Plan", createdAt: "2026-01-01", updatedAt: "2026-01-02", archived: true });
+    assert.deepEqual(read("legacy-import").skipped, []);
   });
 
   it("lists boards it cannot copy, with the reason, and copies the rest", async () => {

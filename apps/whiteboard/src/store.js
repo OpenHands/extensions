@@ -251,10 +251,11 @@ export class StorageBoards {
       this.skipped = Array.isArray(done.skipped) ? done.skipped : [];
       return;
     }
-    const present = await this.boardIds();
+    // Meta is written last, so a board without it was cut short: copy it again.
+    const present = await this.storage.list("boards/", STORAGE);
     const skipped = [];
     for (const id of await this.legacy.ids()) {
-      if (present.includes(id)) continue;
+      if (present.includes(boardKey(id, "meta"))) continue;
       let meta = null;
       try {
         meta = await this.legacy.getMeta(id);
@@ -346,6 +347,12 @@ export class StorageBoards {
     ));
     if (!this.storedFiles.has(id)) this.storedFiles.set(id, new Set());
     const saved = this.storedFiles.get(id);
+    if (fileIds.some((fileId) => saved.has(fileId))) {
+      // Another tab may have saved this board without an image and deleted
+      // its key: trust only the images the stored scene still names.
+      const current = (await this.storage.get(boardKey(id, "scene"), STORAGE))?.fileIds ?? [];
+      for (const fileId of saved) if (!current.includes(fileId)) saved.delete(fileId);
+    }
     const added = fileIds.filter((fileId) => !saved.has(fileId));
     for (const fileId of added) {
       checkSize(images[fileId], (size) => (
