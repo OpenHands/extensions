@@ -26,8 +26,8 @@ const START_PREFIX = "Make this game in Game Studio:";
 const PAGE_PATH = "/extensions/game-studio/studio";
 const GAMES_PREFIX = "games/";
 const RELOAD_DELAY_MS = 1000;
-// host.conversation.exists takes at most this many ids per call.
-const EXISTS_BATCH = 100;
+// host.conversation.exists takes at most this many ids per call (the backends' batch limit).
+const EXISTS_BATCH = 99;
 // A game this young is never dropped: its conversation may still be starting.
 const PRUNE_MIN_AGE_MS = 2 * 60 * 1000;
 // A Delete button asks again for this long, then goes back to "Delete".

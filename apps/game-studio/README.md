@@ -34,7 +34,7 @@ A reload makes a new frame, like **Restart**, so the game starts over. If there 
 A game and its conversation go together (with a Canvas that has `host.conversation.exists` and `delete`):
 
 - **Delete in Game Studio** (on the first screen, or on the game's page) asks once more ("Delete game and conversation?", for 5 seconds), then deletes the conversation through Canvas, as Delete in the conversation list does, and removes the game. If the delete fails, the game stays and the page says why.
-- **Delete the conversation in Canvas**, and the game leaves Game Studio the next time it shows your games: it asks Canvas which conversations still exist (one request per 100 games) and removes the others from your list and from storage. A game younger than two minutes is never removed this way, since its conversation may still be starting. Opening a deleted game's page says the game was deleted, and nothing is woken.
+- **Delete the conversation in Canvas**, and the game leaves Game Studio the next time it shows your games: it asks Canvas which conversations still exist (one request per 99 games) and removes the others from your list and from storage. A game younger than two minutes is never removed this way, since its conversation may still be starting. Opening a deleted game's page says the game was deleted, and nothing is woken.
 
 Without those Canvas members there is no **Delete** button and games are never removed. A Cloud sandbox deleted after 10 days is not a deleted conversation: the game stays, as below.
 

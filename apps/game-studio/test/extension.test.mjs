@@ -1452,11 +1452,11 @@ describe("studio: deleted conversations", () => {
     assert.ok(!calls.exists.flat().includes("new-1"), "a young game is not asked about");
   });
 
-  it("asks about at most 100 games per call", async () => {
+  it("asks about at most 99 games per call", async () => {
     const entries = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`games/c${i}`, { title: `G${i}`, createdAt: OLD }]));
     const { calls } = await openStudio(studioHost({ storage: makeStorage({ entries }), exists: async (ids) => ids }).options);
     await settle();
-    assert.deepEqual(calls.exists.map((ids) => ids.length), [100, 50]);
+    assert.deepEqual(calls.exists.map((ids) => ids.length), [99, 51]);
   });
 
   it("keeps every game when Canvas cannot tell", async () => {
