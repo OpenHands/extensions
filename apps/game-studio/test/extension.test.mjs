@@ -585,7 +585,9 @@ function studioUi(container) {
     status: () => q(".status")?.textContent,
     chatStatus: () => q(".chat-status"),
     items: () => [...container.querySelectorAll(".messages > li")].map((node) => `${node.className}: ${node.textContent}`),
-    games: () => [...container.querySelectorAll(".games button")].map((node) => node.textContent),
+    games: () => [...container.querySelectorAll(".games button.open")].map((node) => node.textContent),
+    current: () => container.querySelector(".games li[aria-current=page] button.open")?.textContent,
+    notice: () => q(".main > .note.error").textContent,
     listNote: () => q(".start > .note").textContent,
     autoReload: () => q("input[name=auto-reload]"),
     start: (value) => submit("request", value),
@@ -622,7 +624,9 @@ describe("studio: start a game", () => {
   it("starts a conversation with the user's words, saves the game and opens it", async () => {
     const fake = studioHost();
     const { view, calls, navigations } = await startGame(fake.options, "  a space shooter where\nasteroids split  ");
-    assert.deepEqual(calls.start, [{ message: "Make this game in Game Studio:\n\na space shooter where\nasteroids split" }]);
+    assert.deepEqual(calls.start, [
+      { message: "Make this game in Game Studio:\n\na space shooter where\nasteroids split\n\nPort for this game on a local Agent Server: 12001" },
+    ]);
     assert.match(calls.start[0].message, /game/i, "the game-dev skill triggers on 'game'");
     assert.deepEqual(navigations, [`${PAGE}/${CONVERSATION}`]);
 
@@ -630,6 +634,8 @@ describe("studio: start a game", () => {
     assert.equal(key, `games/${CONVERSATION}`);
     assert.equal(options, undefined, "user scope is the default");
     assert.equal(value.title, "a space shooter where asteroids split");
+    assert.equal(value.request, "a space shooter where\nasteroids split");
+    assert.equal(value.port, 12001);
     assert.ok(Number.isFinite(value.createdAt));
 
     assert.equal(view.q("h1").textContent, "a space shooter where asteroids split");
@@ -679,6 +685,7 @@ describe("studio: start a game", () => {
     const { view, calls, navigations } = await openStudio(studioHost({ start: () => pending.promise }).options);
     view.start("a racing game");
     view.start();
+    await settle();
     assert.equal(calls.start.length, 1);
     assert.equal(view.button("Start").disabled, true);
     assert.equal(view.request().disabled, true);
@@ -693,10 +700,11 @@ describe("studio: start a game", () => {
     view.request().value = "pong";
     const key = (shiftKey) => Object.assign(new Event("keydown", { cancelable: true }), { key: "Enter", shiftKey });
     view.request().dispatchEvent(key(true));
+    await settle();
     assert.equal(calls.start.length, 0);
     view.request().dispatchEvent(key(false));
-    assert.equal(calls.start.length, 1);
     await settle();
+    assert.equal(calls.start.length, 1);
   });
 
   it("keeps a game whose start resolves after the page closed, without navigating", async () => {
@@ -704,6 +712,7 @@ describe("studio: start a game", () => {
     const fake = studioHost({ start: () => pending.promise });
     const studio = await openStudio(fake.options);
     studio.view.start("a puzzle game");
+    await settle();
     studio.close();
     pending.resolve({ conversationId: CONVERSATION });
     await settle();
@@ -927,7 +936,7 @@ describe("studio: your games", () => {
     const studio = await openStudio(fake.options);
     assert.deepEqual(studio.view.games(), ["Tetris", "Snake", "Untitled game"]);
     assert.equal(studio.view.listNote(), "");
-    studio.view.q(".games button").dispatchEvent(new Event("click"));
+    studio.view.q(".games button.open").dispatchEvent(new Event("click"));
     await settle();
     assert.deepEqual(studio.navigations, [`${PAGE}/new`]);
     assert.equal(studio.view.q("h1").textContent, "Tetris");
@@ -950,7 +959,7 @@ describe("studio: your games", () => {
     studio.view.start("tic tac toe");
     await settle();
     assert.equal(studio.view.q("h1").textContent, "tic tac toe");
-    assert.equal(studio.view.q(".oh-game-studio > .note.error").textContent, "");
+    assert.equal(studio.view.notice(), "");
     studio.view.click("New game");
     assert.deepEqual(studio.view.games(), ["tic tac toe"]);
   });
@@ -960,7 +969,7 @@ describe("studio: your games", () => {
     const fake = studioHost({ storage });
     const studio = await startGame(fake.options, "minesweeper");
     assert.deepEqual(studio.navigations, [`${PAGE}/${CONVERSATION}`]);
-    assert.match(studio.view.q(".oh-game-studio > .note.error").textContent, /not saved for later: Storage is full .* until Canvas reloads/);
+    assert.match(studio.view.notice(), /not saved for later: Storage is full .* until Canvas reloads/);
     assert.ok(studio.view.frame());
     studio.view.click("New game");
     await settle();
@@ -1000,9 +1009,84 @@ describe("studio: your games", () => {
       const fake = studioHost({ conversationId });
       const studio = await startGame(fake.options, "snake");
       assert.deepEqual(fake.storage.calls.set, []);
-      assert.match(studio.view.q(".oh-game-studio > .note.error").textContent, /cannot be a storage key/);
+      assert.match(studio.view.notice(), /cannot be a storage key/);
     });
   }
+});
+
+describe("studio: one port per game, and the games list", () => {
+  const local = (entries) => studioHost({ kind: "local", previews: async () => [], storage: makeStorage({ entries }) });
+
+  it("gives a new game the lowest port no saved game uses, ignoring invalid saved ports", async () => {
+    const fake = local({
+      "games/a": { title: "A", createdAt: 1, port: 12001 },
+      "games/b": { title: "B", createdAt: 2, port: 12003 },
+      "games/c": { title: "C", createdAt: 3, port: "12002" },
+      "games/d": { title: "D", createdAt: 4, port: 13000 },
+      "games/e": { title: "E", createdAt: 5 },
+    });
+    const { calls } = await startGame(fake.options, "pong");
+    assert.equal(calls.start[0].message, "Make this game in Game Studio:\n\npong\n\nPort for this game on a local Agent Server: 12002");
+    assert.equal(fake.storage.data.get(`games/${CONVERSATION}`).port, 12002);
+  });
+
+  it("plays a game on its own port locally, on the page and in its Game tab", async () => {
+    const entries = { [`games/${CONVERSATION}`]: { title: "Maze", request: "a maze with keys", createdAt: 1, port: 12004 } };
+    const fake = local(entries);
+    const { view } = await openStudio(fake.options, CONVERSATION);
+    await settle();
+    assert.equal(view.frame().getAttribute("src"), "http://localhost:12004/");
+    assert.match(view.q(".preview .note").textContent, /this game is served on port 12004/);
+    assert.match(view.q(".hint").textContent, /serve the game on port 12004/);
+    assert.equal(view.q(".request").textContent, "a maze with keys");
+    assert.match(view.q(".games .meta").textContent, /localhost:12004$/);
+
+    const panel = await mountPanel({ kind: "local", previews: async () => [], storage: makeStorage({ entries }) });
+    assert.equal(panel.ui.frame().getAttribute("src"), "http://localhost:12004/");
+  });
+
+  for (const [label, record] of [["without a port", {}], ["with a port outside 12001-12999", { port: 80 }]]) {
+    it(`warns that a game saved ${label} may show another game on port 12000`, async () => {
+      const fake = local({ [`games/${CONVERSATION}`]: { title: "Old", createdAt: 1, ...record } });
+      const { view } = await openStudio(fake.options, CONVERSATION);
+      await settle();
+      assert.equal(view.frame().getAttribute("src"), "http://localhost:12000/");
+      assert.match(view.q(".preview .note").textContent, /before each game got its own port, so port 12000 may show another game/);
+    });
+  }
+
+  it("keeps WORKER_1 on Cloud and shows no local address", async () => {
+    const storage = makeStorage({ entries: { [`games/${CONVERSATION}`]: { title: "Maze", createdAt: 1, port: 12004 } } });
+    const { view } = await openStudio(studioHost({ storage }).options, CONVERSATION);
+    await settle();
+    assert.equal(view.frame().getAttribute("src"), WORKER_1);
+    assert.doesNotMatch(view.q(".games .meta").textContent, /localhost/);
+  });
+
+  it("lists every game beside the open one, marks it, and switches games", async () => {
+    const fake = local({
+      [`games/${CONVERSATION}`]: { title: "Maze", createdAt: 1, port: 12001 },
+      "games/other": { title: "Snake", createdAt: 2, port: 12002 },
+    });
+    const studio = await openStudio(fake.options, CONVERSATION);
+    await settle();
+    assert.deepEqual(studio.view.games(), ["Snake", "Maze"]);
+    assert.equal(studio.view.current(), "Maze");
+    assert.equal(studio.view.q(".rail .conversation"), null, "the rail has no conversation buttons");
+    studio.view.q('.games button.open[data-id="other"]').dispatchEvent(new Event("click"));
+    await settle();
+    assert.deepEqual(studio.navigations, [`${PAGE}/other`]);
+    assert.equal(studio.view.q("h1").textContent, "Snake");
+    assert.equal(studio.view.current(), "Snake");
+    assert.equal(studio.view.frame().getAttribute("src"), "http://localhost:12002/");
+  });
+
+  it("opens a game's conversation from the start page", async () => {
+    const studio = await openStudio(local({ "games/g1": { title: "Maze", createdAt: 1 } }).options);
+    studio.view.q(".games button.conversation").dispatchEvent(new Event("click"));
+    assert.deepEqual(studio.calls.navigate, ["/conversations/g1"]);
+    assert.deepEqual(studio.navigations, []);
+  });
 });
 
 describe("studio: lifecycle and older Canvas", () => {

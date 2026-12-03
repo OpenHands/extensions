@@ -31,7 +31,11 @@ The user may be watching you build: in the Game tab, or in the Game Studio page,
 
    Without `serve.py`, use `python3 -m http.server 12000 --bind <address> --directory game` in step 2, with the address step 2 gives. It allows caching, so tell the user to hard-reload if **Restart** shows an old version.
 
-2. **Serve it on port 12000 now, in the background, before you write the game.** The user then sees the starter at once and the game as it grows. Check first; start the server only if nothing answers:
+2. **Serve it on port 12000 now, in the background, before you write the game.** The user then sees the starter at once and the game as it grows.
+
+   **The port.** A message from the Game Studio page ends with `Port for this game on a local Agent Server: <port>`. On a local Agent Server, use that port instead of 12000 for this game, in every command and URL in this skill (`python3 game/serve.py <port>`, the `curl` checks, the address you give the user): other games may be served on 12000, and the page shows this game on its own port. Log to `/tmp/game-server-<port>.log`. On Cloud, ignore that line.
+
+   Check first; start the server only if nothing answers:
 
    ```bash
    curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12000/
