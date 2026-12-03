@@ -32,8 +32,12 @@ const STATUS_LABELS = {
   starting: "Starting",
   running: "Working",
   idle: "Waiting for you",
+  paused: "Paused: the sandbox sleeps after 20 idle minutes",
+  deleted: "Deleted: this game's sandbox is gone, only the chat is left",
   error: "Error: the conversation or the connection to it failed",
 };
+const SERVE_AGAIN =
+  "The game preview does not answer: its server stopped, for example because the sandbox was paused. Serve the game again as in step 2 of the game-dev skill, on the same port as before, without changing the game.";
 
 const STYLE = `
 .oh-game-studio{display:flex;flex-direction:column;gap:12px;min-height:100%;padding:16px;box-sizing:border-box;color:var(--oh-foreground,#eef2f7);font-size:14px}
@@ -228,8 +232,12 @@ function createPlayer(scope, { host, conversationId, userUrls, studio }) {
   note.setAttribute("role", "status");
   const stage = element("div", { className: "stage" });
   const hint = element("p", { className: "hint" });
+  const canServe = Boolean(conversationId) && typeof host.conversation?.send === "function";
+  const serveAgain = button("Serve the game again");
   const setHint = (port) => {
-    hint.textContent = `Blank page or a connection error? The game server may not be running yet: ask the agent to serve the game on port ${port}, then press Restart.`;
+    hint.textContent = canServe
+      ? "Blank page or a connection error? The game server may have stopped, for example when the sandbox paused: ask the agent to serve it again."
+      : `Blank page or a connection error? The game server may not be running yet: ask the agent to serve the game on port ${port}, then press Restart.`;
   };
   setHint(LOCAL_PORT);
 
@@ -311,6 +319,23 @@ function createPlayer(scope, { host, conversationId, userUrls, studio }) {
     }
   }
 
+  // A click is the user's intent: wake a paused sandbox, then ask the agent.
+  scope.on(serveAgain, "click", async () => {
+    serveAgain.disabled = true;
+    try {
+      await host.conversation.wake?.(conversationId);
+      if (scope.disposed) return;
+      const game = host.backend?.kind === "cloud" || !studio ? undefined : await studio.find(conversationId);
+      if (scope.disposed) return;
+      await host.conversation.send(conversationId, game?.port ? `${SERVE_AGAIN}\n\n${PORT_LINE} ${game.port}` : SERVE_AGAIN);
+      if (!scope.disposed) setNote("Asked the agent to serve the game again. The game reloads when the agent is done.");
+    } catch (error) {
+      if (!scope.disposed) setNote(`Could not ask the agent: ${errorMessage(error)}`, true);
+    } finally {
+      if (!scope.disposed) serveAgain.disabled = false;
+    }
+  });
+
   // The frame loads as soon as there is a URL; Play hands it the keyboard.
   scope.on(play, "click", () => frame.focus());
   scope.on(restart, "click", () => {
@@ -346,8 +371,13 @@ function createPlayer(scope, { host, conversationId, userUrls, studio }) {
 
   return {
     controls,
-    elements: [controls, urlForm, note, stage, hint],
+    elements: [controls, urlForm, note, stage, canServe ? element("div", { className: "row hint-row" }, [hint, serveAgain]) : hint],
     resolve,
+    setNote,
+    /** Looks for the game only when none is shown, e.g. once a paused sandbox runs again. */
+    findIfMissing: () => {
+      if (!previewUrl) resolve();
+    },
     /** Loads the game again without taking the keyboard; looks for it again if there is none yet. */
     reload: () => (previewUrl ? load() : resolve()),
   };
@@ -686,6 +716,8 @@ function mountStudioGame({ host, container, navigate, conversationId, studio, us
     pendingText: "Sending...",
     async submit(text) {
       try {
+        // A paused sandbox rejects messages; sending is the user's intent to wake it.
+        if (chatStatus.dataset.status === "paused") await host.conversation.wake?.(conversationId);
         await host.conversation.send(conversationId, text);
       } catch (error) {
         throw new Error(`Could not send: ${errorMessage(error)}`);
@@ -712,10 +744,22 @@ function mountStudioGame({ host, container, navigate, conversationId, studio, us
   root.classList.add("fill");
   root.querySelector(".bar").setAttribute("aria-label", "Your games");
 
+  let wasPaused = false;
   const addItem = (item) => {
     if (item.type === "status") {
       chatStatus.textContent = STATUS_LABELS[item.status] ?? item.status;
       chatStatus.dataset.status = item.status;
+      if (item.status === "deleted") {
+        chat.setBusy(true);
+        chat.setStatus("Sandboxes are deleted after 10 days without use, so this game can't run or change any more. Its chat stays in the conversation.");
+      } else if (item.status === "paused") {
+        wasPaused = true;
+      } else if (wasPaused && (item.status === "idle" || item.status === "running")) {
+        wasPaused = false;
+        // Processes do not survive a pause: the game server may be gone.
+        notice.textContent = "The sandbox was paused and runs again. If the game doesn't load, press Serve the game again.";
+        player.findIfMissing();
+      }
       return;
     }
     let entry;
@@ -749,7 +793,22 @@ function mountStudioGame({ host, container, navigate, conversationId, studio, us
     container.style.height = previousHeight;
   });
   container.append(root);
-  player.resolve();
+  // Opening a game is the user's intent: wake its sandbox, then look for the game.
+  if (typeof host.conversation.wake === "function") {
+    player.setNote("Waking the game's sandbox...");
+    host.conversation.wake(conversationId).then(
+      () => {
+        if (!scope.disposed) player.resolve();
+      },
+      (error) => {
+        if (scope.disposed) return;
+        notice.textContent = `Could not wake this game's sandbox: ${errorMessage(error)}`;
+        player.resolve();
+      },
+    );
+  } else {
+    player.resolve();
+  }
   scope.add(() => root.remove());
   return () => scope.dispose();
 }

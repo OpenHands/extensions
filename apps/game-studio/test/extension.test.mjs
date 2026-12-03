@@ -44,12 +44,13 @@ function makeHost({
   send = async () => {},
   start,
   watch,
-  conversation = { getPreviewUrls: previews, send, start, watch },
+  wake,
+  conversation = { getPreviewUrls: previews, send, start, watch, wake },
   storage,
 } = {}) {
   const pages = new Map();
   const conversationPanels = new Map();
-  const calls = { previews: [], send: [], start: [], watch: [], navigate: [] };
+  const calls = { previews: [], send: [], start: [], watch: [], wake: [], navigate: [] };
   const host = {
     apiVersion: "1",
     extension: { name: "game-studio", version: MANIFEST.version, resolvedRef: "test" },
@@ -86,6 +87,12 @@ function makeHost({
       host.conversation.start = (options) => {
         calls.start.push(options);
         return conversation.start(options);
+      };
+    }
+    if (conversation.wake) {
+      host.conversation.wake = (id) => {
+        calls.wake.push(id);
+        return conversation.wake(id);
       };
     }
     if (conversation.watch) {
@@ -763,7 +770,14 @@ describe("studio: chat and live reload", () => {
   it("labels each status", async () => {
     const fake = studioHost();
     const { view } = await startGame(fake.options);
-    for (const [status, label] of [["starting", /Starting/], ["running", /Working/], ["idle", /Waiting for you/], ["error", /Error/]]) {
+    for (const [status, label] of [
+      ["starting", /Starting/],
+      ["running", /Working/],
+      ["idle", /Waiting for you/],
+      ["paused", /Paused/],
+      ["deleted", /Deleted/],
+      ["error", /Error/],
+    ]) {
       fake.watcher.emit({ type: "status", status });
       assert.match(view.chatStatus().textContent, label);
       assert.equal(view.chatStatus().dataset.status, status);
@@ -1081,7 +1095,7 @@ describe("studio: one port per game, and the games list", () => {
     await settle();
     assert.equal(view.frame().getAttribute("src"), "http://localhost:12004/");
     assert.match(view.q(".preview .note").textContent, /this game is served on port 12004/);
-    assert.match(view.q(".hint").textContent, /serve the game on port 12004/);
+    assert.match(view.q(".hint").textContent, /ask the agent to serve it again/);
     assert.equal(view.q(".request").textContent, "a maze with keys");
     assert.match(view.q(".games .meta").textContent, /localhost:12004$/);
 
@@ -1142,6 +1156,169 @@ describe("studio: one port per game, and the games list", () => {
     studio.view.q(".games button.conversation").dispatchEvent(new Event("click"));
     assert.deepEqual(studio.calls.navigate, ["/conversations/g1"]);
     assert.deepEqual(studio.navigations, []);
+  });
+});
+
+describe("studio: paused and deleted sandboxes", () => {
+  const SERVE = /^The game preview does not answer: .*Serve the game again as in step 2 of the game-dev skill/;
+  const order = [];
+  const tracked = (options = {}) =>
+    studioHost({
+      wake: async (id) => {
+        order.push(`wake ${id}`);
+      },
+      send: async (id, text) => {
+        order.push(`send ${text.split(":")[0]}`);
+      },
+      ...options,
+    });
+  beforeEach(() => {
+    order.length = 0;
+  });
+
+  it("wakes the game's sandbox when it is opened, and looks for the game after", async () => {
+    const waking = deferred();
+    const fake = studioHost({ wake: () => waking.promise });
+    const { view, calls } = await openStudio(fake.options, CONVERSATION);
+    assert.deepEqual(calls.wake, [CONVERSATION]);
+    assert.deepEqual(calls.previews, [], "no preview lookup before the sandbox runs");
+    assert.match(view.q(".preview .note").textContent, /Waking the game's sandbox/);
+
+    waking.resolve();
+    await settle();
+    assert.deepEqual(calls.previews, [CONVERSATION]);
+    assert.equal(view.frame().getAttribute("src"), WORKER_1);
+  });
+
+  it("shows why a wake failed and still looks for the game", async () => {
+    const fake = studioHost({ wake: async () => { throw new Error('Conversation "conv-1" cannot be woken: its sandbox is gone.'); } });
+    const { view, calls } = await openStudio(fake.options, CONVERSATION);
+    await settle();
+    assert.match(view.notice(), /Could not wake this game's sandbox: .*its sandbox is gone/);
+    assert.deepEqual(calls.previews, [CONVERSATION]);
+  });
+
+  it("looks for the game at once and wakes nothing on a Canvas without wake", async () => {
+    const { calls, view } = await openStudio(studioHost().options, CONVERSATION);
+    assert.deepEqual(calls.wake, []);
+    assert.deepEqual(calls.previews, [CONVERSATION]);
+    assert.equal(view.frame().getAttribute("src"), WORKER_1);
+  });
+
+  it("stops after the page closes during a wake", async () => {
+    const waking = deferred();
+    const fake = studioHost({ wake: () => waking.promise });
+    const studio = await openStudio(fake.options, CONVERSATION);
+    studio.close();
+    waking.resolve();
+    await settle();
+    assert.deepEqual(studio.calls.previews, []);
+  });
+
+  it("disables the chat of a deleted game and says why", async () => {
+    const fake = studioHost();
+    const { view } = await openStudio(fake.options, CONVERSATION);
+    fake.watcher.emit(...HISTORY.slice(0, -1), { type: "status", status: "deleted" });
+    assert.equal(view.chatStatus().dataset.status, "deleted");
+    assert.equal(view.message().disabled, true);
+    assert.match(view.status(), /deleted after 10 days without use/);
+  });
+
+  it("wakes a paused sandbox before sending, and only then", async () => {
+    const fake = tracked();
+    const { view } = await openStudio(fake.options, CONVERSATION);
+    fake.watcher.emit({ type: "status", status: "idle" });
+    order.length = 0;
+    view.send("faster");
+    await settle();
+    assert.deepEqual(order, ["send faster"]);
+
+    fake.watcher.emit({ type: "status", status: "paused" });
+    view.send("slower");
+    await settle();
+    assert.deepEqual(order, ["send faster", `wake ${CONVERSATION}`, "send slower"]);
+  });
+
+  it("does not send when waking a paused sandbox fails", async () => {
+    const fake = studioHost({ wake: async () => { throw new Error("did not start in time"); } });
+    const { view, calls } = await openStudio(fake.options, CONVERSATION);
+    await settle();
+    fake.watcher.emit({ type: "status", status: "paused" });
+    view.send("faster");
+    await settle();
+    assert.deepEqual(calls.send, []);
+    assert.match(view.status(), /Could not send: did not start in time/);
+    assert.equal(view.message().value, "faster");
+  });
+
+  it("says a resumed sandbox may have lost the game server, and finds a game it could not show", async () => {
+    let previews = [];
+    const fake = studioHost({ previews: async () => previews });
+    const { view, calls } = await openStudio(fake.options, CONVERSATION);
+    fake.watcher.emit({ type: "status", status: "paused" }, { type: "status", status: "starting" });
+    assert.equal(view.notice(), "", "no notice before it runs");
+    previews = [{ name: "WORKER_1", url: WORKER_1 }];
+    fake.watcher.emit({ type: "status", status: "idle" });
+    await settle();
+    assert.match(view.notice(), /paused and runs again.*Serve the game again/);
+    assert.equal(view.frame().getAttribute("src"), WORKER_1);
+    assert.equal(calls.previews.length, 2);
+  });
+
+  it("keeps a game already shown when the sandbox runs again", async () => {
+    const fake = studioHost();
+    const { view, calls } = await openStudio(fake.options, CONVERSATION);
+    const frame = view.frame();
+    fake.watcher.emit({ type: "status", status: "paused" }, { type: "status", status: "running" });
+    await settle();
+    assert.ok(view.frame() === frame);
+    assert.equal(calls.previews.length, 1);
+  });
+
+  it("asks the agent to serve the game again, waking the sandbox first", async () => {
+    const fake = tracked();
+    const { view, calls } = await openStudio(fake.options, CONVERSATION);
+    order.length = 0;
+    view.click("Serve the game again");
+    assert.equal(view.button("Serve the game again").disabled, true);
+    await settle();
+    assert.deepEqual(order, [`wake ${CONVERSATION}`, "send The game preview does not answer"]);
+    assert.match(calls.send[0][1], SERVE);
+    assert.doesNotMatch(calls.send[0][1], /Port for this game/, "Cloud games keep WORKER_1");
+    assert.match(view.q(".preview .note").textContent, /Asked the agent to serve the game again/);
+    assert.equal(view.button("Serve the game again").disabled, false);
+  });
+
+  it("gives the agent a local game's own port", async () => {
+    const entries = { [`games/${CONVERSATION}`]: { title: "Maze", createdAt: 1, port: 12004 } };
+    const fake = studioHost({ kind: "local", previews: async () => [], storage: makeStorage({ entries }) });
+    const { view, calls } = await openStudio(fake.options, CONVERSATION);
+    view.click("Serve the game again");
+    await settle();
+    assert.match(calls.send[0][1], /\n\nPort for this game on a local Agent Server: 12004$/);
+  });
+
+  it("shows why the agent could not be asked", async () => {
+    const fake = studioHost({ send: async () => { throw new Error("sandbox is gone"); } });
+    const { view } = await openStudio(fake.options, CONVERSATION);
+    view.click("Serve the game again");
+    await settle();
+    assert.match(view.q(".preview .note").textContent, /Could not ask the agent: sandbox is gone/);
+    assert.equal(view.button("Serve the game again").disabled, false);
+  });
+
+  it("offers Serve the game again in the Game tab, and not on the page without a conversation", async () => {
+    const panel = await mountPanel();
+    panel.ui.click("Serve the game again");
+    await settle();
+    assert.match(panel.calls.send[0][1], SERVE);
+
+    const { host, pages } = makeHost({ kind: "local" });
+    activate(host);
+    const container = document.createElement("div");
+    pages.get("studio")({ container, path: "", navigate() {} });
+    await settle();
+    assert.equal(ui(container).button("Serve the game again"), undefined);
   });
 });
 

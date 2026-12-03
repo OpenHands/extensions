@@ -17,7 +17,7 @@ Open **Game Studio** in the navigation (`/extensions/game-studio/studio`). It as
 1. Describe the game and press **Start** (or Enter; Shift+Enter starts a new line). The App starts a conversation the way New Chat does, with the message `Make this game in Game Studio:` followed by your words, which triggers the `game-dev` skill, and a last line naming the game's local port (see below). An empty request is refused; while the conversation starts the form is disabled; an error keeps your text.
 2. The game opens at `/extensions/game-studio/studio/<conversation id>`. The page fills the window and follows its size, so nothing needs resizing:
    - **Top: your games**, in a row, newest first, the open one marked, each with when you made it and, locally, its address. Click one to switch; **New game** goes back to the first screen. Below the row, the game's title and your full request.
-   - **Left: the chat.** Your messages and the agent's, and each agent action as one compact line, such as `Edit game/main.js`. Above it, the agent's status: *Starting*, *Working*, *Waiting for you* or *Error*. Below it, a box to send the agent more messages (Enter sends). The full steps, with their output, stay in the conversation: **Open conversation** shows it in Canvas.
+   - **Left: the chat.** Your messages and the agent's, and each agent action as one compact line, such as `Edit game/main.js`. Above it, the agent's status: *Starting*, *Working*, *Waiting for you*, *Paused*, *Deleted* or *Error*. Below it, a box to send the agent more messages (Enter sends). The full steps, with their output, stay in the conversation: **Open conversation** shows it in Canvas.
    - **Right: the game**, in the same player as the Game tab (Play, Restart, Fullscreen, the URL field). When the App is narrower than 760 px, the chat goes above the game.
 3. The first screen lists your games too, each with a **Conversation** button that opens its conversation in Canvas.
 
@@ -29,9 +29,15 @@ The page and the Game tab follow the conversation with `host.conversation.watch`
 
 A reload makes a new frame, like **Restart**, so the game starts over. If there is no game URL yet (on Cloud before the sandbox reports `WORKER_1`), a reload looks for it again.
 
+### Paused and deleted games
+
+On OpenHands Cloud a conversation's sandbox pauses after 20 idle minutes and is deleted after 10 days. Opening a game is your intent to play it, so the page first wakes its sandbox with `host.conversation.wake`, then looks for the game; sending a message to a paused game wakes it too. The App never wakes a game you did not open: each running sandbox counts against your Cloud limit, and waking one pauses your oldest.
+
+A paused sandbox runs again without the processes the agent started, such as the game's server. When a game comes back from *Paused*, the page says so; press **Serve the game again** (under the game, also in the Game tab) to ask the agent, in one message, to serve it again on the same port. A *Deleted* game keeps its chat in the conversation, but can't run or change any more, so the page disables its message box.
+
 ### Older Agent Canvas
 
-`host.conversation.start` and `host.conversation.watch` are new. Without both, the page stays a player with the local default and the URL field, and says that a newer Agent Canvas lets you build games there; the Game tab works as before, without Auto-reload, and asks you to press **Restart** after a change.
+`host.conversation.start`, `host.conversation.watch` and `host.conversation.wake` are new; without `wake` the page looks for the game at once. Without both, the page stays a player with the local default and the URL field, and says that a newer Agent Canvas lets you build games there; the Game tab works as before, without Auto-reload, and asks you to press **Restart** after a change.
 
 ## The Game tab
 
