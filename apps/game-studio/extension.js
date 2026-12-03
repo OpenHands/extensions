@@ -6,6 +6,7 @@
 //
 // On a local Agent Server every game started here gets its own port (12001,
 // 12002, ...), named in the start message, so two games never share 12000.
+// The port is one no saved game uses and nothing on this machine answers on.
 //
 // The frame only displays the agent's served page: its src is always an
 // http(s) preview URL, never srcdoc, and the App never injects code into it.
@@ -13,6 +14,9 @@
 const LOCAL_PORT = 12000;
 const FIRST_GAME_PORT = 12001;
 const LAST_GAME_PORT = 12999;
+// A port another game's server already answers on is skipped; at most this many are asked.
+const PORT_PROBES = 20;
+const PORT_PROBE_TIMEOUT_MS = 1500;
 // The game-dev skill reads this line; on Cloud the agent keeps port 12000 (WORKER_1).
 const PORT_LINE = "Port for this game on a local Agent Server:";
 const PREVIEW_NAME = "WORKER_1";
@@ -496,10 +500,22 @@ function createGames(host) {
       await this.load().catch(() => {});
       return games.get(id);
     },
-    /** The lowest local port no known game uses, or null when all are taken. */
-    nextPort() {
+    /**
+     * The lowest local port no known game uses and `isTaken` (when given) does
+     * not report in use, asking it about at most PORT_PROBES ports; null when
+     * every port is taken.
+     */
+    async nextPort(isTaken) {
       const used = new Set([...games.values()].map((game) => game.port));
-      for (let port = FIRST_GAME_PORT; port <= LAST_GAME_PORT; port += 1) if (!used.has(port)) return port;
+      let probes = 0;
+      for (let port = FIRST_GAME_PORT; port <= LAST_GAME_PORT; port += 1) {
+        if (used.has(port)) continue;
+        if (isTaken && probes < PORT_PROBES) {
+          probes += 1;
+          if (await isTaken(port)) continue;
+        }
+        return port;
+      }
       return null;
     },
     async add(id, record) {
@@ -567,6 +583,19 @@ function createGameList(scope, { host, studio, navigate, currentId = null }) {
   return { note, list, load };
 }
 
+/**
+ * Whether something answers on a port of this machine. A refused connection
+ * rejects at once; a server that does not answer in time counts as taken.
+ */
+async function localPortAnswers(port) {
+  try {
+    await fetch(`http://localhost:${port}/`, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(PORT_PROBE_TIMEOUT_MS) });
+    return true;
+  } catch (error) {
+    return error?.name === "TimeoutError";
+  }
+}
+
 /** The studio's first screen: describe a game, or reopen one. */
 function mountStart({ host, container, navigate, studio }) {
   const scope = createScope();
@@ -581,7 +610,9 @@ function mountStart({ host, container, navigate, studio }) {
     async submit(text) {
       // Saved games' ports must be known before picking one.
       await studio.load().catch(() => {});
-      const port = studio.nextPort();
+      // Only a local game's port is on this machine; on Cloud the line is ignored.
+      const local = host.backend?.kind !== "cloud" && typeof fetch === "function";
+      const port = await studio.nextPort(local ? localPortAnswers : null);
       const message = `${START_PREFIX}\n\n${text}${port ? `\n\n${PORT_LINE} ${port}` : ""}`;
       let conversationId;
       try {

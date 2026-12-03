@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseHTML } from "linkedom";
 
@@ -1016,6 +1016,50 @@ describe("studio: your games", () => {
 
 describe("studio: one port per game, and the games list", () => {
   const local = (entries) => studioHost({ kind: "local", previews: async () => [], storage: makeStorage({ entries }) });
+  // Ports answering on this machine; any other connection is refused.
+  let answering = new Set();
+  const probed = [];
+  beforeEach(() => {
+    answering = new Set();
+    probed.length = 0;
+    mock.method(globalThis, "fetch", async (url, options) => {
+      probed.push(url);
+      assert.equal(options.mode, "no-cors");
+      if (answering.has(Number(new URL(url).port))) return new Response(null);
+      throw new TypeError("fetch failed");
+    });
+  });
+  afterEach(() => mock.restoreAll());
+
+  it("skips ports another server answers on, and asks nothing on Cloud", async () => {
+    answering = new Set([12001, 12002]);
+    const fake = local({ "games/a": { title: "A", createdAt: 1, port: 12003 } });
+    const { calls } = await startGame(fake.options, "pong");
+    assert.match(calls.start[0].message, /Port for this game on a local Agent Server: 12004$/);
+    assert.deepEqual(probed, ["http://localhost:12001/", "http://localhost:12002/", "http://localhost:12004/"]);
+
+    probed.length = 0;
+    const cloud = await startGame(studioHost().options, "pong");
+    assert.match(cloud.calls.start[0].message, /: 12001$/);
+    assert.deepEqual(probed, []);
+  });
+
+  it("counts a server that does not answer in time as taken", async () => {
+    globalThis.fetch.mock.mockImplementation(async (url) => {
+      probed.push(url);
+      if (url.includes("12001")) throw new DOMException("The operation timed out.", "TimeoutError");
+      throw new TypeError("fetch failed");
+    });
+    const { calls } = await startGame(local({}).options, "pong");
+    assert.match(calls.start[0].message, /: 12002$/);
+  });
+
+  it("asks about at most 20 ports, then takes the next one", async () => {
+    answering = new Set(Array.from({ length: 30 }, (_, index) => 12001 + index));
+    const { calls } = await startGame(local({}).options, "pong");
+    assert.equal(probed.length, 20);
+    assert.match(calls.start[0].message, /: 12021$/);
+  });
 
   it("gives a new game the lowest port no saved game uses, ignoring invalid saved ports", async () => {
     const fake = local({
