@@ -98,6 +98,29 @@ def test_serve_sends_a_new_export_at_once(game_server):
     assert (changed.status, body) == (200, b"new engine " * 10)
 
 
+def test_serve_reexport_with_the_same_engine_is_not_compressed_again(
+    game_server, monkeypatch
+):
+    folder, get = game_server
+    first, _ = get("/index.wasm", {"Accept-Encoding": "gzip"})
+    compressed = []
+    compress = gzip.compress
+    monkeypatch.setattr(
+        gzip, "compress", lambda *a, **k: compressed.append(1) or compress(*a, **k)
+    )
+
+    # Godot rewrites index.wasm on every export, with the same bytes.
+    (folder / "index.wasm").write_bytes((folder / "index.wasm").read_bytes())
+    headers = {"Accept-Encoding": "gzip", "If-None-Match": first.getheader("ETag")}
+    again, body = get("/index.wasm", headers)
+    assert (again.status, body, compressed) == (304, b"", [])
+
+    (folder / "index.wasm").write_bytes(b"new engine " * 10)
+    changed, body = get("/index.wasm", headers)
+    assert changed.status == 200
+    assert gzip.decompress(body) == b"new engine " * 10
+
+
 def test_serve_still_serves_index_and_404(game_server):
     folder, get = game_server
     (folder / "index.html").write_text("<html>game</html>")

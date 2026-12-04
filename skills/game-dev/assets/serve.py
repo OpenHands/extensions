@@ -17,24 +17,34 @@ import gzip
 import hashlib
 import http.server
 import io
+import threading
 from pathlib import Path
 
-# The last version of each file served: (path, size, mtime, gzipped) -> (body, etag).
-_cache: dict[tuple, tuple[bytes, str]] = {}
+_lock = threading.Lock()
+# path -> (size, mtime, etag): each file's content hash, until the file changes on disk.
+_etags: dict[str, tuple[int, int, str]] = {}
+# path -> (etag, gzipped body): compressed once per content, so a re-export that
+# rewrites the engine with the same bytes is neither compressed nor sent again.
+_gzipped: dict[str, tuple[str, bytes]] = {}
 
 
-def _load(path: Path, gzipped: bool) -> tuple[bytes, str]:
+def _etag(path: Path) -> str:
     stat = path.stat()
-    key = (str(path), stat.st_size, stat.st_mtime_ns, gzipped)
-    if key not in _cache:
-        for old in [k for k in _cache if k[0] == key[0] and k[3] == gzipped]:
-            del _cache[old]
-        data = path.read_bytes()
-        etag = hashlib.sha256(data).hexdigest()[:32]
-        if gzipped:
-            data, etag = gzip.compress(data, compresslevel=6, mtime=0), etag + "-gz"
-        _cache[key] = (data, f'"{etag}"')
-    return _cache[key]
+    with _lock:
+        cached = _etags.get(str(path))
+        if cached is None or cached[:2] != (stat.st_size, stat.st_mtime_ns):
+            etag = hashlib.sha256(path.read_bytes()).hexdigest()[:32]
+            cached = _etags[str(path)] = (stat.st_size, stat.st_mtime_ns, etag)
+    return cached[2]
+
+
+def _gzip(path: Path, etag: str) -> bytes:
+    with _lock:
+        cached = _gzipped.get(str(path))
+        if cached is None or cached[0] != etag:
+            body = gzip.compress(path.read_bytes(), compresslevel=6, mtime=0)
+            cached = _gzipped[str(path)] = (etag, body)
+    return cached[1]
 
 
 class GameHandler(http.server.SimpleHTTPRequestHandler):
@@ -52,7 +62,8 @@ class GameHandler(http.server.SimpleHTTPRequestHandler):
         if not path.is_file():
             return super().send_head()
         gzipped = "gzip" in self.headers.get("Accept-Encoding", "")
-        body, etag = _load(path, gzipped)
+        content_etag = _etag(path)
+        etag = f'"{content_etag}-gz"' if gzipped else f'"{content_etag}"'
         if etag in [
             tag.strip() for tag in self.headers.get("If-None-Match", "").split(",")
         ]:
@@ -60,6 +71,7 @@ class GameHandler(http.server.SimpleHTTPRequestHandler):
             self.send_header("ETag", etag)
             self.end_headers()
             return None
+        body = _gzip(path, content_etag) if gzipped else path.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", self.guess_type(str(path)))
         self.send_header("Content-Length", str(len(body)))
