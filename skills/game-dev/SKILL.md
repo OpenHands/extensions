@@ -61,7 +61,7 @@ The user may be watching you build: in the Game tab, or in the Game Studio page,
    nohup python3 game/serve.py > /tmp/game-server.log 2>&1 &
    ```
 
-   `serve.py` serves `game/` on port 12000 of `127.0.0.1`, or of the `--bind` address, and turns caching off so a reload shows the latest export. Never run it in the foreground: it does not exit. It serves files from disk, so a new export needs no server restart.
+   `serve.py` serves `game/` on port 12000 of `127.0.0.1`, or of the `--bind` address, and makes the browser check every file on reload, so a reload shows the latest export and downloads only what changed. Never run it in the foreground: it does not exit. It serves files from disk, so a new export needs no server restart.
 
    If port 12000 is taken by something other than this game on a local machine, run `python3 game/serve.py <port>` with a free port and tell the user to enter `http://localhost:<port>` in the Game tab's URL field. On Cloud, always use port 12000: the Game tab shows `WORKER_1`.
 
@@ -72,7 +72,7 @@ The user may be watching you build: in the Game tab, or in the Game Studio page,
    - Support the keyboard and the pointer (click or tap). Show the score and a one-line control hint on screen.
    - On game over, show the result and restart on a key or click, without a page reload.
    - Never edit `game/` by hand: it is the export's output, replaced on every export. Everything in `game/` is served to anyone with the URL: never put secrets or credentials in the project.
-   - Export after each change, as in step 2. An export takes about 10 seconds and each reload downloads the 40 MB engine, so batch related edits into one export, and always export before you end your turn.
+   - Export after each change, as in step 2. An export takes about 10 seconds, so batch related edits into one export, and always export before you end your turn.
 
 4. **Check before handing over.** The export prints no error, and:
 

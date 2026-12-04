@@ -12,9 +12,9 @@ The agent builds the game with [Godot 4.4](https://godotengine.org/) in GDScript
 
 - `scripts/godot_setup.py` installs what the agent needs, using only the Python standard library: the Godot 4.4.1 editor from the official GitHub release, checked against the release's `SHA512-SUMS.txt`, and only the single-thread Web export templates, read out of the 1 GB template archive with HTTP range requests and checked by their zip CRCs. That is about 20 MB of templates and 15 seconds; later runs reuse the install. It prints the editor's path. Linux (x86_64, arm64) and macOS.
 - `assets/godot-starter/` is the project the agent copies to `godot/`: the Compatibility renderer, an 800x600 `canvas_items` stretch, a single-thread Web export preset that writes `../game/index.html`, and a small scene where you catch falling stars with the arrow keys or the mouse.
-- `assets/serve.py` serves the directory it is in on `127.0.0.1:12000` (or a port given as its argument, and another address with `--bind`) with `Cache-Control: no-store`, so a reload in the Game tab picks up the latest export. The agent copies it to `game/serve.py`.
+- `assets/serve.py` serves the directory it is in on `127.0.0.1:12000` (or a port given as its argument, and another address with `--bind`) with gzip, an ETag per file and `Cache-Control: no-cache`, so a reload in the Game tab picks up the latest export. The agent copies it to `game/serve.py`.
 
-An export takes about 10 seconds, and the exported engine (`game/index.wasm`) is about 40 MB, which the browser downloads on every reload. `godot --export-release` exits with status 0 even when a script does not parse, so the skill has the agent search the export's output for `SCRIPT ERROR` and `Failed to load script`.
+An export takes about 10 seconds. The exported engine (`game/index.wasm`) is about 44 MB, 9 MB gzipped; it is the same file after every export, so after the first load a reload gets `304 Not Modified` for it and downloads only the files that changed. `godot --export-release` exits with status 0 even when a script does not parse, so the skill has the agent search the export's output for `SCRIPT ERROR` and `Failed to load script`.
 
 ## Run the starter by hand
 
