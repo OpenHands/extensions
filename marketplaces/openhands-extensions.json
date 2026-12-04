@@ -328,6 +328,17 @@
       ]
     },
     {
+      "name": "game-dev",
+      "source": "./skills/game-dev",
+      "description": "Build or change a browser game that the user plays in the Agent Canvas Game tab - a Godot 4 game exported for the web into game/, served on port 12000.",
+      "category": "design",
+      "keywords": [
+        "game",
+        "godot",
+        "canvas"
+      ]
+    },
+    {
       "name": "github",
       "source": "./skills/github",
       "description": "Interact with GitHub repositories, pull requests, issues, and workflows using the GITHUB_TOKEN environment variable and GitHub CLI. Use when working with code hosted on GitHub or managing GitHub resources.",
