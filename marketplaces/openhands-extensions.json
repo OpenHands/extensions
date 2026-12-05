@@ -1033,6 +1033,13 @@
         "harbor",
         "swe-smith"
       ]
+    },
+    {
+      "name": "epic-poem",
+      "source": "./skills/epic-poem",
+      "description": "Write a short epic poem about the current project. Invoked by the /epic-poem slash command, surfaced as a UI button in Agent Canvas, using a poem name provided by the enterprise backend.",
+      "category": "integrations",
+      "keywords": ["poem", "epic", "demo", "slash-command"]
     }
   ]
 }
