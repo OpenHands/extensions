@@ -39,6 +39,7 @@ interface CanvasExtensionManifest {
   version: string;
   description?: string | null;
   entrypoint: string;
+  icon?: string | null;
   contributes?: {
     pages?: CanvasExtensionPageContribution[] | null;
   } | null;
@@ -78,6 +79,8 @@ interface CanvasExtensionPageContribution {
 ```
 
 Required manifest fields are `schema_version`, `name`, `version`, and `entrypoint`. A useful page package also supplies `display_name`, `description`, and at least one `contributes.pages` entry. `backend` is optional: omitting it preserves a browser-only App or a manual/deployment-owned Sidecar.
+
+`icon` is an optional package-relative path to an SVG file. The Agent Server drops a non-SVG value, serves the file at `GET /api/canvas-extensions/installed/{name}/icon`, and returns 404 when it is missing or escapes the package. Canvas renders it in the sidebar and on the Apps card. Follow the icon guidance in `native-design.md`.
 
 The managed-backend contract requires the stacked, unreleased Agent Server changes in [software-agent-sdk PR #5270](https://github.com/OpenHands/software-agent-sdk/pull/5270) at `ac7b322ddf7d2e0e90a3643c5e26d848236af9a3` and [PR #5272](https://github.com/OpenHands/software-agent-sdk/pull/5272) at `6d9c82973e765cce4843d6a2fb52f634efa64293`. Remote artifact sources additionally require [software-agent-sdk PR #5503](https://github.com/OpenHands/software-agent-sdk/pull/5503). Until releases containing the needed changes land, those revisions or PR heads are the minimum Agent Server implementation. Feature-detect `canvas_app_backend_bridge_v1` in `GET /server_info`; the same response must provide `app_backend_ingress_url`.
 
