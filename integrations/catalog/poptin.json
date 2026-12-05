@@ -1,0 +1,49 @@
+{
+  "id": "poptin",
+  "name": "Poptin - Email Marketing & Pop Ups",
+  "description": "Compare signup popup and form performance, preview audience segments, and draft email marketing campaigns for review.",
+  "categories": [
+    "Marketing",
+    "Email"
+  ],
+  "appUrl": "https://www.poptin.com",
+  "docsUrl": "https://developers.poptin.com/docs/mcp",
+  "logoUrl": "https://raw.githubusercontent.com/Poptin-LTD/Poptin-MCP/main/resources/poptin.png",
+  "keywords": [
+    "email marketing",
+    "email campaigns",
+    "popups",
+    "forms",
+    "segments",
+    "ecommerce"
+  ],
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://app.popt.in/mcp/oauth/authorize",
+          "tokenUrl": "https://app.popt.in/mcp/oauth/token",
+          "registrationUrl": "https://app.popt.in/mcp/oauth/register",
+          "scopes": [
+            "mcp:use"
+          ],
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://mcp.popt.in/mcp"
+          },
+          "additionalTokenParams": {
+            "resource": "https://mcp.popt.in/mcp"
+          }
+        }
+      },
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.popt.in/mcp"
+      }
+    }
+  ]
+}
