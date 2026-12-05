@@ -30,4 +30,4 @@ python3 /tmp/game/serve.py
 
 and open `http://localhost:12000/`.
 
-By default the server listens on loopback only, so on a local machine the game is not reachable from the network. On OpenHands Cloud the skill tells the agent to run it with `--bind 0.0.0.0`, which the sandbox's `WORKER_1` URL needs. If the Agent Server runs on another machine than the browser (for example reached through a port forward), the user forwards port 12000 too and enters the forwarded address in the Game tab's URL field.
+By default the server listens on loopback only, so on a local machine the game is not reachable from the network. On OpenHands Cloud the skill tells the agent to run it with `--bind 0.0.0.0`, which the sandbox's `WORKER_1` URL needs. If the Agent Server runs on another machine than the browser (for example reached through a port forward), the user forwards port 12000 too and opens the forwarded address in a browser tab.

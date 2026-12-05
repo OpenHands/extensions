@@ -111,7 +111,7 @@ function parsePreviewUrl(text) {
   try {
     url = new URL(String(text).trim());
   } catch {
-    throw new Error("Enter a full URL, such as http://localhost:12000.");
+    throw new Error("It is not a full URL.");
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error("Only http and https game URLs can be opened.");
@@ -216,13 +216,11 @@ function createSendForm(scope, { field = "input", name, label, placeholder, butt
 }
 
 /**
- * The player: Play, Restart, Fullscreen, the URL field and the frame.
+ * The player: Play, Restart, Fullscreen and the frame.
  * `conversationId` is null on the fallback page, which has no conversation to
- * read preview URLs from. `userUrls` keeps URLs the user typed, per
- * conversation, for this activation.
+ * read preview URLs from.
  */
-function createPlayer(scope, { host, conversationId, userUrls, studio }) {
-  const key = conversationId ?? "";
+function createPlayer(scope, { host, conversationId, studio }) {
   let resolveRun = 0;
   let previewUrl = "";
   let frame = null;
@@ -232,9 +230,6 @@ function createPlayer(scope, { host, conversationId, userUrls, studio }) {
   const fullscreen = button("Fullscreen");
   for (const control of [play, restart, fullscreen]) control.disabled = true;
   const controls = element("div", { className: "row" }, [play, restart, fullscreen]);
-  const urlInput = element("input", { type: "text", name: "url", placeholder: "Game URL", autocomplete: "off" });
-  urlInput.setAttribute("aria-label", "Game URL");
-  const urlForm = element("form", { className: "row" }, [urlInput, element("button", { type: "submit", textContent: "Open" })]);
   const note = element("p", { className: "note" });
   note.setAttribute("role", "status");
   const stage = element("div", { className: "stage" });
@@ -274,7 +269,6 @@ function createPlayer(scope, { host, conversationId, userUrls, studio }) {
 
   const show = (url, text, isError = false) => {
     previewUrl = url;
-    urlInput.value = url;
     for (const control of [play, restart, fullscreen]) control.disabled = !url;
     setNote(text, isError);
     if (url) load();
@@ -283,11 +277,6 @@ function createPlayer(scope, { host, conversationId, userUrls, studio }) {
 
   async function resolve() {
     const run = ++resolveRun;
-    const userUrl = userUrls.get(key);
-    if (userUrl) {
-      show(userUrl, "Showing the URL you entered. Clear it and press Open to go back to the default.");
-      return;
-    }
     setNote("Looking for the game...");
     let previews = [];
     let failure = "";
@@ -309,7 +298,7 @@ function createPlayer(scope, { host, conversationId, userUrls, studio }) {
       }
     }
     if (host.backend?.kind === "cloud") {
-      show("", `${failure}No preview URL yet: the sandbox may still be starting. Press Retry, or enter the game's URL.`, Boolean(failure));
+      show("", `${failure}No preview URL yet: the sandbox may still be starting. Press Retry.`, Boolean(failure));
       return;
     }
     const game = conversationId && studio ? await studio.find(conversationId) : undefined;
@@ -318,11 +307,11 @@ function createPlayer(scope, { host, conversationId, userUrls, studio }) {
     setHint(port);
     let where = `Local Agent Server: the game is served on port ${port} of this machine.`;
     if (game?.port) where = `Local Agent Server: this game is served on port ${port} of this machine.`;
-    else if (game) where = `Local Agent Server: this game was made before each game got its own port, so port ${LOCAL_PORT} may show another game. Ask the agent to serve it on a free port, then enter that address.`;
+    else if (game) where = `Local Agent Server: this game was made before each game got its own port, so port ${LOCAL_PORT} may show another game.`;
     try {
-      show(parsePreviewUrl(`http://localhost:${port}/`), `${failure}${where} If the Agent Server runs on another machine, enter the game's URL.`, Boolean(failure));
+      show(parsePreviewUrl(`http://localhost:${port}/`), `${failure}${where}`, Boolean(failure));
     } catch (error) {
-      show("", `${failure}${errorMessage(error)} Enter the game's URL.`, true);
+      show("", `${failure}${errorMessage(error)}`, true);
     }
   }
 
@@ -359,26 +348,9 @@ function createPlayer(scope, { host, conversationId, userUrls, studio }) {
       if (!scope.disposed) setNote(`Fullscreen failed: ${errorMessage(error)}`, true);
     });
   });
-  scope.on(urlForm, "submit", (event) => {
-    event.preventDefault();
-    const text = urlInput.value.trim();
-    if (!text) {
-      userUrls.delete(key);
-      resolve();
-      return;
-    }
-    try {
-      userUrls.set(key, parsePreviewUrl(text));
-    } catch (error) {
-      setNote(errorMessage(error), true);
-      return;
-    }
-    resolve();
-  });
-
   return {
     controls,
-    elements: [controls, urlForm, note, stage, canServe ? element("div", { className: "row hint-row" }, [hint, serveAgain]) : hint],
+    elements: [controls, note, stage, canServe ? element("div", { className: "row hint-row" }, [hint, serveAgain]) : hint],
     resolve,
     setNote,
     /** Looks for the game only when none is shown, e.g. once a paused sandbox runs again. */
@@ -440,9 +412,9 @@ function followGame(scope, { host, conversationId, player, onItem }) {
 }
 
 /** The Game tab beside the chat, and the fallback page (`conversationId` null). */
-function mountGame({ host, container, conversationId, userUrls, studio, intro = [] }) {
+function mountGame({ host, container, conversationId, studio, intro = [] }) {
   const scope = createScope();
-  const player = createPlayer(scope, { host, conversationId, userUrls, studio });
+  const player = createPlayer(scope, { host, conversationId, studio });
   const root = element("section", { className: "oh-game-studio" }, [
     element("style", { textContent: STYLE }),
     ...intro,
@@ -797,7 +769,7 @@ function mountStart({ host, container, navigate, studio }) {
 }
 
 /** The studio's game view: the chat beside the player. */
-function mountStudioGame({ host, container, navigate, conversationId, studio, userUrls }) {
+function mountStudioGame({ host, container, navigate, conversationId, studio }) {
   const scope = createScope();
   const title = element("h1", { textContent: studio.games.get(conversationId)?.title ?? "Game" });
   const savedRequest = studio.games.get(conversationId)?.request ?? "";
@@ -852,7 +824,7 @@ function mountStudioGame({ host, container, navigate, conversationId, studio, us
     chat.setStatus("This Agent Canvas cannot send messages from Apps: open the conversation to reply.");
   }
 
-  const player = createPlayer(scope, { host, conversationId, userUrls, studio });
+  const player = createPlayer(scope, { host, conversationId, studio });
   const root = element("section", { className: "oh-game-studio" }, [
     element("style", { textContent: STYLE }),
     element("nav", { className: "bar" }, [newGame, games.list, games.note]),
@@ -971,7 +943,6 @@ function mountUnknownPage({ container, navigate }) {
 
 export function activate(host) {
   if (host.apiVersion !== "1") throw new Error("Game Studio requires Canvas host API 1.");
-  const userUrls = new Map();
   const studio = createGames(host);
   const disposers = [
     host.registerPage("studio", ({ container, path, navigate }) => {
@@ -980,15 +951,15 @@ export function activate(host) {
         const intro = [
           element("p", {
             className: "intro",
-            textContent: "Open the Game tab beside a conversation to play the game its agent is building and send feedback. Here you can open a served game by URL.",
+            textContent: "Open the Game tab beside a conversation to play the game its agent is building and send feedback.",
           }),
           element("p", { className: "note", textContent: "A newer Agent Canvas lets you describe a game here and watch the agent build it." }),
         ];
-        return mountGame({ host, container, conversationId: null, userUrls, intro });
+        return mountGame({ host, container, conversationId: null, intro });
       }
       if (!path) return mountStart({ host, container, navigate, studio });
       if (path.includes("/")) return mountUnknownPage({ container, navigate });
-      return mountStudioGame({ host, container, navigate, conversationId: path, studio, userUrls });
+      return mountStudioGame({ host, container, navigate, conversationId: path, studio });
     }),
   ];
   if (typeof host.registerConversationPanel === "function") {
@@ -996,7 +967,7 @@ export function activate(host) {
       host.registerConversationPanel({
         id: "game",
         title: "Game",
-        mount: ({ container, conversationId }) => mountGame({ host, container, conversationId, userUrls, studio }),
+        mount: ({ container, conversationId }) => mountGame({ host, container, conversationId, studio }),
       }),
     );
   } else {

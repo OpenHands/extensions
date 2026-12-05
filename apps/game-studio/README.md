@@ -18,7 +18,7 @@ Open **Game Studio** in the navigation (`/extensions/game-studio/studio`). It as
 2. The game opens at `/extensions/game-studio/studio/<conversation id>`. The page fills the window and follows its size, so nothing needs resizing:
    - **Top: your games**, in a row, newest first, the open one marked, each with when you made it and, locally, its address. Click one to switch; **New game** goes back to the first screen. Below the row, the game's title and your full request.
    - **Left: the chat.** Your messages and the agent's, and each agent action as one compact line, such as `Edit godot/main.gd`. Above it, the agent's status: *Starting*, *Working*, *Waiting for you*, *Paused*, *Deleted* or *Error*. Below it, a box to send the agent more messages (Enter sends). The full steps, with their output, stay in the conversation: **Open conversation** shows it in Canvas.
-   - **Right: the game**, in the same player as the Game tab (Play, Restart, Fullscreen, the URL field). When the App is narrower than 760 px, the chat goes above the game.
+   - **Right: the game**, in the same player as the Game tab (Play, Restart, Fullscreen). When the App is narrower than 760 px, the chat goes above the game.
 3. The first screen lists your games too, each with a **Conversation** button that opens its conversation in Canvas, and a **Delete** button.
 
 Your games are saved with `host.storage` (user scope) as `games/<conversation id>` with `{ title, request, createdAt, port }`; the title is the first six words of your request. Games saved by version 0.2.0 have no `request` or `port`. Without `host.storage`, or if saving fails, the list keeps the game until Canvas reloads and the page says so. A conversation id that is not a valid storage key segment (1 to 250 of `A-Z a-z 0-9 . _ -`) is kept in memory only.
@@ -46,7 +46,7 @@ A paused sandbox runs again without the processes the agent started, such as the
 
 ### Older Agent Canvas
 
-`host.conversation.start`, `host.conversation.watch` and `host.conversation.wake` are new; without `wake` the page looks for the game at once. Without both, the page stays a player with the local default and the URL field, and says that a newer Agent Canvas lets you build games there; the Game tab works as before, without Auto-reload, and asks you to press **Restart** after a change.
+`host.conversation.start`, `host.conversation.watch` and `host.conversation.wake` are new; without `wake` the page looks for the game at once. Without both, the page stays a player for the local default, and says that a newer Agent Canvas lets you build games there; the Game tab works as before, without Auto-reload, and asks you to press **Restart** after a change.
 
 ## The Game tab
 
@@ -54,9 +54,8 @@ The App adds a **Game** tab to every conversation. It shows the game in a frame:
 
 - On OpenHands Cloud, the frame opens the conversation's `WORKER_1` URL (port 12000 of its sandbox). Until the sandbox reports one, the tab says so and offers **Retry**.
 - On a local Agent Server there are no preview URLs, and every conversation runs on the same machine. So each game started from the Game Studio page gets its own port: the lowest of 12001-12999 that no saved game uses and nothing on this machine answers on (the App asks each candidate with a `no-cors` request, at most 20 of them). The start message names it and the `game-dev` skill serves the game there, so two games never share an address. The page and the game's Game tab open `http://localhost:<port>`. Any other conversation, and a game saved by version 0.2.0, uses `http://localhost:12000`; for such a game the page says that port 12000 may show another game.
-- Otherwise on a local Agent Server the frame opens `http://localhost:12000`. If Agent Canvas itself is served from that origin, the tab refuses it and asks for the game's URL.
-- A local backend can also be an Agent Server on another machine, reached through a port forward. It has no preview URLs either, and `http://localhost:12000` is then your own machine: forward port 12000 too and enter the forwarded address in the URL field.
-- The URL field changes the address, for example to another port. The App remembers it for that conversation until Canvas reloads. Clear the field and press **Open** to go back to the default.
+- Otherwise on a local Agent Server the frame opens `http://localhost:12000`. If Agent Canvas itself is served from that origin, the tab refuses it.
+- A local backend can also be an Agent Server on another machine, reached through a port forward. It has no preview URLs either, and `http://localhost:12000` is then your own machine: the Game tab shows nothing useful there, so the agent gives you the game's address to open in a browser tab, after you forward its port.
 
 The controls:
 

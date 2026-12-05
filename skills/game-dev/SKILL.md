@@ -63,7 +63,7 @@ The user may be watching you build: in the Game tab, or in the Game Studio page,
 
    `serve.py` serves `game/` on port 12000 of `127.0.0.1`, or of the `--bind` address, and makes the browser check every file on reload, so a reload shows the latest export and downloads only what changed. Never run it in the foreground: it does not exit. It serves files from disk, so a new export needs no server restart.
 
-   If port 12000 is taken by something other than this game on a local machine, run `python3 game/serve.py <port>` with a free port and tell the user to enter `http://localhost:<port>` in the Game tab's URL field. On Cloud, always use port 12000: the Game tab shows `WORKER_1`.
+   If port 12000 is taken by something other than this game on a local machine, run `python3 game/serve.py <port>` with a free port and tell the user to open `http://localhost:<port>` in a browser tab: the Game tab only shows the game's own port. On Cloud, always use port 12000: the Game tab shows `WORKER_1`.
 
 3. **Write the game in `godot/`**, in GDScript for Godot **4.4**. The starter is already playable, so the user sees it while you work. Rules:
    - Keep the Compatibility renderer, the single-thread Web export and the 800x600 `canvas_items` stretch from the starter's `project.godot` and `export_presets.cfg`: the Web player supports nothing else. No C#, no GDExtensions, no threads.
@@ -82,7 +82,7 @@ The user may be watching you build: in the Game tab, or in the Game Studio page,
 
    gives `200`. If you have a browser tool, open `http://localhost:12000/` and confirm that the game renders and the console shows no errors.
 
-5. **Tell the user** to open the **Game** tab beside the chat (or to look at the game beside the chat in the Game Studio page, if they started there), press **Play** (or click the game) to give it the keyboard, and which keys to use. The game takes a few seconds to load. Without the Game Studio App, give them the URL instead: the `WORKER_1` host on Cloud, `http://localhost:12000` locally. If the Agent Server runs on another machine than the user's browser (for example reached through a port forward), the Game tab cannot find the game: tell the user to forward port 12000 as well and enter the forwarded address, such as `http://localhost:12000`, in the Game tab's URL field.
+5. **Tell the user** to open the **Game** tab beside the chat (or to look at the game beside the chat in the Game Studio page, if they started there), press **Play** (or click the game) to give it the keyboard, and which keys to use. The game takes a few seconds to load. Without the Game Studio App, give them the URL instead: the `WORKER_1` host on Cloud, `http://localhost:12000` locally. If the Agent Server runs on another machine than the user's browser (for example reached through a port forward), the Game tab cannot find the game: tell the user to forward port 12000 as well and open the forwarded address, such as `http://localhost:12000`, in a browser tab.
 
 ## React to game feedback
 

@@ -138,12 +138,7 @@ function ui(container) {
     status: () => q(".status")?.textContent,
     button,
     click: (label) => button(label).dispatchEvent(new Event("click")),
-    urlInput: () => q("input[name=url]"),
     feedbackInput: () => q("input[name=feedback]"),
-    submitUrl(value) {
-      q("input[name=url]").value = value;
-      q("input[name=url]").parentNode.dispatchEvent(new Event("submit", { cancelable: true }));
-    },
     submitFeedback(value) {
       if (value !== undefined) q("input[name=feedback]").value = value;
       q("input[name=feedback]").parentNode.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -188,7 +183,7 @@ describe("activation", () => {
 
 describe("preview URL", () => {
   it("shows the conversation's WORKER_1 URL in a sandboxed frame", async () => {
-    const { ui: view, calls } = await mountPanel({
+    const { ui: view, calls, container } = await mountPanel({
       previews: async () => [{ name: "WORKER_2", url: "https://work-2.example.test/" }, { name: "WORKER_1", url: WORKER_1 }],
     });
     assert.deepEqual(calls.previews, [CONVERSATION]);
@@ -197,7 +192,7 @@ describe("preview URL", () => {
     assert.equal(frame.hasAttribute("srcdoc"), false);
     assert.doesNotMatch(frame.getAttribute("sandbox"), /allow-top-navigation|allow-popups/);
     assert.match(view.note(), /WORKER_1/);
-    assert.equal(view.urlInput().value, WORKER_1);
+    assert.ok(!container.querySelector("input[name=url]") && !view.button("Open"), "the player has no address bar");
   });
 
   it("falls back to localhost:12000 on a local backend with no preview URLs", async () => {
@@ -254,60 +249,6 @@ describe("preview URL", () => {
     assert.match(view.note(), /unusable URL/);
   });
 
-  it("uses a URL the user enters, keeps it for that conversation, and resets on empty", async () => {
-    const fake = makeHost({ kind: "local", previews: async () => [] });
-    activate(fake.host);
-    const mount = (conversationId) => {
-      const container = document.createElement("div");
-      const cleanup = fake.conversationPanels.get("game").mount({ container, conversationId });
-      return { cleanup, view: ui(container) };
-    };
-
-    const first = mount(CONVERSATION);
-    await settle();
-    first.view.submitUrl("http://127.0.0.1:8080/game/");
-    await settle();
-    assert.equal(first.view.frame().getAttribute("src"), "http://127.0.0.1:8080/game/");
-    assert.match(first.view.note(), /URL you entered/);
-    first.cleanup();
-
-    const again = mount(CONVERSATION);
-    await settle();
-    assert.equal(again.view.frame().getAttribute("src"), "http://127.0.0.1:8080/game/");
-    const other = mount("conv-2");
-    await settle();
-    assert.equal(other.view.frame().getAttribute("src"), "http://localhost:12000/");
-
-    again.view.submitUrl("");
-    await settle();
-    assert.equal(again.view.frame().getAttribute("src"), "http://localhost:12000/");
-  });
-
-  for (const url of ["javascript:alert(1)", "data:text/html,<script>1</script>", "file:///etc/passwd", "not a url"]) {
-    it(`rejects the user URL ${url}`, async () => {
-      const { ui: view } = await mountPanel();
-      view.submitUrl(url);
-      await settle();
-      assert.equal(view.frame().getAttribute("src"), WORKER_1);
-      assert.equal(view.frame().hasAttribute("srcdoc"), false);
-      assert.match(view.note(), /Only http and https|full URL/);
-    });
-  }
-
-  it("keeps a URL the user entered while a slow WORKER_1 lookup was pending", async () => {
-    const lookup = deferred();
-    const { ui: view } = await mountPanel({ previews: () => lookup.promise });
-    assert.match(view.note(), /Looking for the game/);
-    view.submitUrl("http://127.0.0.1:8080/game/");
-    await settle();
-    assert.equal(view.frame().getAttribute("src"), "http://127.0.0.1:8080/game/");
-    lookup.resolve([{ name: "WORKER_1", url: WORKER_1 }]);
-    await settle();
-    assert.equal(view.frame().getAttribute("src"), "http://127.0.0.1:8080/game/");
-    assert.equal(view.urlInput().value, "http://127.0.0.1:8080/game/");
-    assert.match(view.note(), /URL you entered/);
-  });
-
   it("does not frame the local default when Agent Canvas itself runs there", async () => {
     globalThis.location = { origin: "http://localhost:12000" };
     const { ui: view } = await mountPanel({ kind: "local", previews: async () => [] });
@@ -315,14 +256,6 @@ describe("preview URL", () => {
     assert.match(view.note(), /Agent Canvas itself/);
   });
 
-  it("rejects a user URL on Canvas's own origin", async () => {
-    globalThis.location = { origin: "https://canvas.example.test" };
-    const { ui: view } = await mountPanel();
-    view.submitUrl("https://canvas.example.test/settings");
-    await settle();
-    assert.equal(view.frame().getAttribute("src"), WORKER_1);
-    assert.match(view.note(), /Agent Canvas itself/);
-  });
 });
 
 describe("player controls", () => {
