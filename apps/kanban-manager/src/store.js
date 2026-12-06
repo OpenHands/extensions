@@ -351,10 +351,19 @@ export class Store {
           }
         }),
       );
-      available = entries
+      const children = entries
         .flat()
         .filter((item) => item.name && !item.name.startsWith(".") && !item.name.startsWith("_"))
         .map((item) => ({ path: item.path, name: item.name }));
+      /* Workspaces registered with the agent server are candidates too, under
+         the name they were registered with: the ./_ filter is for listed
+         subdirectories, and a registered entry wins over a listed child of the
+         same path, as in Canvas's own workspace picker. */
+      const byPath = new Map(children.map((item) => [item.path, item]));
+      for (const ws of data?.workspaces || []) {
+        byPath.set(ws.path, { path: ws.path, name: ws.name });
+      }
+      available = [...byPath.values()];
     } catch {
       // Without the agent server we can still show what is already onboarded.
       available = [];
