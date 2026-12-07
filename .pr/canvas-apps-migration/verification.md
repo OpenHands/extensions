@@ -19,7 +19,9 @@ The first commit imports each App unchanged, with the source repository's MIT li
 
 Both Extension Lab bugs were found by the live catalog smoke below, not by the Apps' own tests.
 
-Repository plumbing: catalog entries for all 13, a catalog test that every App directory is catalogued with a matching manifest, README, license and source credit, per-App `.gitignore`/`.npmignore` (no `node_modules`, `dist`, tests or lockfiles in the npm package), and a `Canvas Apps` CI matrix that runs each App's `npm run check`, the Canvas App validator and a check that the committed `extension.js` is current.
+Repository plumbing: catalog entries for all 13, a catalog test that every App directory is catalogued with a matching manifest, README, license and source credit, per-App `.gitignore` and `.npmignore` files, and a `Canvas Apps` CI matrix that runs each App's `npm run check`, the Canvas App validator and a check that the committed `extension.js` is current.
+
+On 2026-12-08, `git ls-files -- apps/terminal` returned no tracked files. A root `npm pack --dry-run --json --ignore-scripts` listed no `apps/terminal/` paths. Running the same command inside each of the 13 migrated Apps confirmed that every App package omits `node_modules/`, `dist/`, tests and lockfiles.
 
 ## Automated checks (local, Node 24)
 
