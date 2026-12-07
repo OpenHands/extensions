@@ -79,6 +79,19 @@
       ]
     },
     {
+      "name": "comment-cleanup",
+      "source": "./skills/comment-cleanup",
+      "description": "Remove comments that restate adjacent code, delete comments that narrate removed functionality or past PRs, and condense verbose comments and README prose, leaving code and docstrings untouched.",
+      "category": "code-quality",
+      "keywords": [
+        "comments",
+        "cleanup",
+        "readme",
+        "code-quality",
+        "documentation"
+      ]
+    },
+    {
       "name": "openhands-automation",
       "source": "./skills/openhands-automation",
       "description": "Create and manage OpenHands automations - scheduled tasks that run in sandboxes. Use the prompt preset to create automations from natural language, or manage existing automations.",
@@ -95,15 +108,30 @@
     {
       "name": "software-factory",
       "source": "./skills/software-factory",
-      "description": "Set up a GitHub software factory fast: ask only for the repositories and the ticket source (GitHub issues, Jira or Linear), create a working issue-to-PR and PR-review pipeline from catalog automations with defaults, then let the user stop or extend it step by step.",
+      "description": "Set up a GitHub or GitLab software factory: choose the code host and repositories, request a missing provider token securely, then install issue-to-PR/MR, review, and triage or refinement catalog automations with defaults.",
       "category": "automations",
       "defaultEnabled": true,
       "keywords": [
         "onboarding",
         "software-factory",
         "github",
+        "gitlab",
         "automation",
         "pull-request"
+      ]
+    },
+    {
+      "name": "cve-remediation-factory",
+      "source": "./skills/cve-remediation-factory",
+      "description": "Set up a private CVE remediation factory on GitHub: inventory and scan the container images you ship, then open small upgrade pull requests for fixable CRITICAL and HIGH vulnerabilities.",
+      "category": "automations",
+      "defaultEnabled": true,
+      "keywords": [
+        "security",
+        "cve",
+        "trivy",
+        "vulnerability",
+        "automation"
       ]
     },
     {
@@ -737,6 +765,19 @@
       ]
     },
     {
+      "name": "github-comment-cleanup",
+      "source": "./skills/github-comment-cleanup",
+      "description": "Create an automation that runs the comment-cleanup skill on GitHub repositories on a schedule and opens one pull request per repository, re-reading only files changed since they were last examined.",
+      "category": "automations",
+      "keywords": [
+        "github",
+        "comments",
+        "cleanup",
+        "code-quality",
+        "automation"
+      ]
+    },
+    {
       "name": "github-issue-to-pr",
       "source": "./skills/github-issue-to-pr",
       "description": "Create an automation that implements GitHub issues when a configurable trigger label is applied. Clones the default branch for the agent, then commits, pushes, and opens the pull request itself - the agent is handed no GitHub credential.",
@@ -775,6 +816,20 @@
         "automation",
         "integration"
       ]
+    },
+    {
+      "name": "gitlab-mr-reviewer",
+      "source": "./skills/gitlab-mr-reviewer",
+      "description": "Review labelled GitLab merge requests at the exact head and post one actionable review note per head.",
+      "category": "automations",
+      "keywords": ["gitlab", "merge-request", "code-review", "automation"]
+    },
+    {
+      "name": "gitlab-prd-refiner",
+      "source": "./skills/gitlab-prd-refiner",
+      "description": "Refine labelled GitLab issues by posting open questions, recommendations, and requirements gaps.",
+      "category": "automations",
+      "keywords": ["gitlab", "work-item", "prd", "refinement", "automation"]
     },
     {
       "name": "incident-retrospective",
