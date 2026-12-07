@@ -1,7 +1,7 @@
 // BUILD_ASSETS is replaced with the compressed web export by build.mjs.
 const assets = BUILD_ASSETS;
 
-// Runs inside an opaque-origin iframe, never in the Canvas realm.
+// Runs in the game frame. This is not a Canvas host security boundary.
 async function boot() {
   const status = document.querySelector('output');
   async function unpack(base64) {
@@ -12,7 +12,11 @@ async function boot() {
     if (source !== parent || !data?.assets) return;
     try {
       if (data.file && await data.file.slice(0, 4).text() !== 'GDPC') {
-        throw new Error('Choose a Godot .pck file.');
+        throw new Error('Choose a Godot .pck file');
+      }
+      if (typeof WebAssembly !== 'object' || typeof DecompressionStream !== 'function' ||
+          typeof WebGL2RenderingContext !== 'function') {
+        throw new Error('Use a browser with WebGL 2, WebAssembly and DecompressionStream enabled');
       }
       const {js, wasm, pck} = data.assets;
       const script = document.createElement('script');
@@ -32,7 +36,7 @@ async function boot() {
       await engine.start({args: ['--main-pack', 'game.pck', '--audio-driver', 'Dummy']});
       status.hidden = true;
     } catch (error) {
-      status.textContent = `Could not start game: ${error.message}`;
+      status.textContent = `Could not start game: ${String(error?.message ?? error).replace(/[.!?]$/, '')}. Use Restart demo to recover.`;
     }
   });
 }
@@ -52,9 +56,9 @@ export function activate(host) {
       .oh-godot header,.oh-godot footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px}
       .oh-godot h1 {font-size:1.65rem;margin:.2em 0 .5em}.oh-godot small {color:var(--oh-muted,#a3b0c4);letter-spacing:.12em}
       .oh-godot iframe {display:block;width:100%;aspect-ratio:8/5;border:0;border-radius:12px;background:#09101a;margin:12px 0}
-      .oh-godot button,.oh-godot input::file-selector-button {padding:8px 14px;border-radius:8px;background:var(--oh-surface-raised,#2c313f);border:1px solid var(--oh-border,#4b5468);color:var(--oh-contrast,white);cursor:pointer}
+      .oh-godot button,.oh-godot input::file-selector-button {padding:8px 14px;border-radius:8px;background:var(--oh-surface-raised,#2c313f);border:1px solid var(--oh-border,#4b5468);color:var(--oh-foreground,#eef2f7);cursor:pointer}
       .oh-godot input {max-width:100%}.oh-godot footer {font-size:.9rem;color:var(--oh-muted,#a3b0c4)}
-    </style><header><div><small>GODOT PLAYER &nbsp;/&nbsp; WEB RUNTIME</small><h1>Periapsis</h1></div><button type="button">Restart demo</button></header><div class="screen"></div><footer><span>Space or tap to transmit when the satellite reaches the amber arc.</span><label>Open .pck <input type="file" accept=".pck"></label></footer>`;
+    </style><header><div><small>GODOT PLAYER &nbsp;/&nbsp; WEB RUNTIME</small><h1>Periapsis</h1></div><button type="button">Restart demo</button></header><div class="screen"></div><footer><span>Space or tap to transmit when the satellite reaches the amber arc.</span><label>Open trusted .pck <input type="file" accept=".pck"></label></footer>`;
     const screen = root.querySelector('.screen');
     const input = root.querySelector('input');
     function play(file) {
@@ -63,7 +67,7 @@ export function activate(host) {
       frame.setAttribute('sandbox', 'allow-scripts');
       // An opaque origin cannot be named as the target; address only this frame.
       frame.addEventListener('load', () => frame.contentWindow?.postMessage({assets, file}, '*'), {once: true});
-      frame.srcdoc = `<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'"><style>body{margin:0;background:#09101a;color:white;font:16px system-ui}output{position:absolute;inset:45% 0 auto;text-align:center}canvas{display:block;width:100vw;height:100vh}</style><canvas id="canvas" tabindex="0"></canvas><output>Loading Godot…</output><script>(${boot.toString()})()</script>`;
+      frame.srcdoc = `<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'"><style>body{margin:0;background:#09101a;color:white;font:16px system-ui}output{position:absolute;inset:45% 0 auto;text-align:center}canvas{display:block;width:100vw;height:100vh}</style><canvas id="canvas" tabindex="0"></canvas><output aria-live="polite">Loading Godot…</output><script>(${boot.toString()})()</script>`;
       screen.replaceChildren(frame);
       root.querySelector('h1').textContent = frame.title;
       root.querySelector('footer span').hidden = Boolean(file);

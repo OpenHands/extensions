@@ -2,11 +2,11 @@
 
 Play *Periapsis* in Agent Canvas. Press Space or tap when the satellite crosses the amber arc. Link eight relays before missing three transmissions. The next pulse after a win or loss starts a new run.
 
-**Open .pck** replaces the demo with a local game pack. Choose a trusted Godot 4.4.1 pack for the Compatibility renderer and single-thread Web template. Files stay in the browser. This silent player does not support persistent saves, network resources, C#, or GDExtensions. It requires WebGL 2, WebAssembly and `DecompressionStream`.
+**Open .pck** replaces the demo with a local game pack. Only open packs you built or trust. Use a Godot 4.4.1 pack for the Compatibility renderer and single-thread Web template. Files stay in the browser. This silent player does not support persistent saves, audio, PWA features, network resources, C#, or GDExtensions. It requires WebGL 2, WebAssembly and `DecompressionStream`.
 
 ## Install
 
-In **Apps for Agent Canvas → Add app**, select `https://github.com/OpenHands/extensions`, the ref containing the app, and repo path `apps/godot-player`. Review and enable it, then open `/extensions/godot-player/play`. The entrypoint includes the compressed engine and game; no CDN, sidecar, or local Godot install is needed to play. Game code runs in a scripts-only sandboxed iframe, not in the trusted Canvas page.
+In **Apps for Agent Canvas → Add app**, select `https://github.com/OpenHands/extensions`, the ref containing the app, and repo path `apps/godot-player`. Review and enable it, then open `/extensions/godot-player/play`. The entrypoint includes the compressed engine and game; no CDN, sidecar, or local Godot install is needed to play. Canvas Extensions API v1 does not provide a security boundary for app-owned game content. Do not use this player to inspect untrusted packs.
 
 ## Rebuild
 

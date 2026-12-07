@@ -2,7 +2,7 @@
   {
     "id": "godot-player",
     "name": "Godot Player",
-    "description": "Play a Godot game pack locally in an isolated web player.",
+    "description": "Play a local Godot game pack in Agent Canvas.",
     "source": "./apps/godot-player",
     "manifest": "./apps/godot-player/canvas-extension.json",
     "beta": true
