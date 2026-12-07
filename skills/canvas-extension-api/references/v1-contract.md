@@ -39,6 +39,7 @@ interface CanvasExtensionManifest {
   version: string;
   description?: string | null;
   entrypoint: string;
+  icon?: string | null;
   contributes?: {
     pages?: CanvasExtensionPageContribution[] | null;
   } | null;
@@ -53,6 +54,12 @@ interface CanvasExtensionBackend {
     sha256: string;
     strip_components?: number;
   }>>;
+  additional_artifacts?: Record<string, {
+    path?: string;
+    url?: string;
+    sha256: string;
+    strip_components?: number;
+  }>;
   argv: string[];
   health?: {
     path?: string;
@@ -73,6 +80,8 @@ interface CanvasExtensionPageContribution {
 
 Required manifest fields are `schema_version`, `name`, `version`, and `entrypoint`. A useful page package also supplies `display_name`, `description`, and at least one `contributes.pages` entry. `backend` is optional: omitting it preserves a browser-only App or a manual/deployment-owned Sidecar.
 
+`icon` is an optional package-relative path to an SVG file. The Agent Server drops a non-SVG value, serves the file at `GET /api/canvas-extensions/installed/{name}/icon`, and returns 404 when it is missing or escapes the package. Canvas renders it in the sidebar and on the Apps card. Follow the icon guidance in `native-design.md`.
+
 The managed-backend contract requires the stacked, unreleased Agent Server changes in [software-agent-sdk PR #5270](https://github.com/OpenHands/software-agent-sdk/pull/5270) at `ac7b322ddf7d2e0e90a3643c5e26d848236af9a3` and [PR #5272](https://github.com/OpenHands/software-agent-sdk/pull/5272) at `6d9c82973e765cce4843d6a2fb52f634efa64293`. Remote artifact sources additionally require [software-agent-sdk PR #5503](https://github.com/OpenHands/software-agent-sdk/pull/5503). Until releases containing the needed changes land, those revisions or PR heads are the minimum Agent Server implementation. Feature-detect `canvas_app_backend_bridge_v1` in `GET /server_info`; the same response must provide `app_backend_ingress_url`.
 
 The minimum host is the Agent Canvas revision that adds the optional `host.appBackendView` helper specified under Host API 1 below — the frontend change in OpenHands/OpenHands#17641, which this document's PR lists as a merge prerequisite. No upstream release pins that helper yet, so there is no release number to name; until there is, the minimum host is exactly "the build whose `host.appBackendView` is present", and feature-detecting that helper is the only supported test. Absence is an actionable unsupported state, not a reason to guess an ingress port or read Canvas internals.
@@ -81,7 +90,9 @@ All references in this bundle to "the minimum host version documented in `v1-con
 
 For a managed backend:
 
-- Key `artifacts` only by `linux-amd64` or `linux-arm64`; one matching entry is sufficient.
+- Keep `artifacts` keyed by `linux-amd64` or `linux-arm64` for response compatibility.
+- [software-agent-sdk PR #6792](https://github.com/OpenHands/software-agent-sdk/pull/6792) adds optional `additional_artifacts` for `darwin-amd64`, `darwin-arm64`, and `windows-amd64`. Schema v1 still requires at least one canonical Linux artifact. Unknown platforms are ignored, and `artifacts` takes precedence on duplicate keys. This is an unreleased dependency; older servers ignore the new field and do not support macOS or Windows backends. Windows requires a native `.exe` entrypoint and its bundled runtime; `.cmd`/`.bat` entrypoints are rejected. The same structured `argv` applies to each platform.
+- That PR also materializes contained symbolic links to regular files during archive extraction. Absolute, escaping, unresolved and cyclic links remain rejected; no filesystem symlinks are created. Official code-server archives require this behavior. Validate against the dependency's head until a containing release is available; do not claim released-server support before then.
 - Declare exactly one artifact source: either a package-relative, contained `.tar.gz` `path`, or a credential-free HTTPS `.tar.gz` `url`.
 - For remote archives, optionally set `strip_components` to an integer from 0 through 16; it defaults to 0 and is invalid for local paths.
 - Set `sha256` to exactly 64 lowercase hexadecimal characters. Remote downloads are accepted only when this digest matches.

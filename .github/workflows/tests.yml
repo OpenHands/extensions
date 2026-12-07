@@ -3,7 +3,7 @@ name: Tests
 # NOTE: pull_request (not pull_request_target) so checks run against the PR head.
 on:
   pull_request:
-    branches: ["*"]
+    branches: ["**"]
   push:
     branches: ["main", "master"]
 
@@ -22,13 +22,13 @@ jobs:
           set -euo pipefail
           artifacts="$(git ls-tree -r --name-only HEAD -- .pr)"
           if [ -n "$artifacts" ]; then
-            echo "::error::Release PR contains temporary .pr artifacts. Merge the cleanup PR and let release-please update this PR before merging."
+            echo "::error::Release PR contains temporary .pr artifacts. Refresh the release PR (rerun the latest release workflow on its target branch) so release-please removes them, then let this check rerun before merging."
             printf '%s\n' "$artifacts"
             exit 1
           fi
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           python-version: "3.12"
@@ -42,6 +42,9 @@ jobs:
         run: uv run --group test pytest tests/
         env:
           PYTHONPATH: ${{ github.workspace }}
+
+      - name: Run Teams webhook example tests
+        run: uv run --group test python -B -m unittest discover -s examples/teams-webhook -p "test_*.py"
 
       # Plugins under plugins/<name>/tests are self-contained (stdlib-only unit
       # tests that import the plugin's own scripts via importlib). Run them in
@@ -68,4 +71,3 @@ jobs:
           echo "Discovered plugin test dirs:"
           printf '  %s\n' "${plugin_tests[@]}"
           uv run --group test pytest "${plugin_tests[@]}"
-

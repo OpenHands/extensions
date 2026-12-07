@@ -32,4 +32,3 @@ jobs:
       - run: node skills/canvas-extension-api/scripts/validate-extension.mjs apps/kanban-manager
       - name: Confirm the checked-in bundle is current
         run: git diff --exit-code -- apps/kanban-manager/extension.js
-

@@ -134,6 +134,29 @@ runs:
               path: pr-repo
               submodules: recursive
 
+        - name: Checkout base branch for repository guidance
+          uses: actions/checkout@v4
+          with:
+              repository: ${{ github.repository }}
+              ref: ${{ github.event.pull_request.base.sha }}
+              fetch-depth: 1
+              persist-credentials: false
+              path: pr-review-base
+
+        # The review conversation runs in an empty directory outside the
+        # checkouts. The SDK loads project plugins (hooks, MCP servers) and
+        # skills from the workspace root and its enclosing git repository, so
+        # the PR files must sit in a subdirectory, never at that root.
+        - name: Prepare review workspace
+          shell: bash
+          env:
+              REVIEW_WORKSPACE: ${{ runner.temp }}/pr-review-workspace
+          run: |
+              rm -rf "$REVIEW_WORKSPACE"
+              mkdir -p "$REVIEW_WORKSPACE"
+              mv "$GITHUB_WORKSPACE/pr-repo" "$REVIEW_WORKSPACE/pr-repo"
+              mv "$GITHUB_WORKSPACE/pr-review-base" "$REVIEW_WORKSPACE/base-repo"
+
         - name: Set up Python
           uses: actions/setup-python@v5
           with:
@@ -272,16 +295,21 @@ runs:
               LLM_API_KEY: ${{ inputs.llm-api-key }}
               GITHUB_TOKEN: ${{ inputs.github-token }}
               LMNR_PROJECT_API_KEY: ${{ inputs.lmnr-api-key }}
+              PR_REPO_DIR: pr-repo
+              PR_BASE_REPO_DIR: base-repo
               PR_NUMBER: ${{ github.event.pull_request.number }}
               PR_TITLE: ${{ github.event.pull_request.title }}
               PR_BODY: ${{ github.event.pull_request.body }}
               PR_BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
               PR_HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
               REPO_NAME: ${{ github.repository }}
+          # uv runs outside the PR checkout with --no-config, so a uv.toml,
+          # [tool.uv] table, or committed .venv in the PR cannot change the
+          # package index or the interpreter.
           run: |
-              cd pr-repo
-              uv run --no-project --with "$OPENHANDS_SDK_PACKAGE" --with openhands-tools --with lmnr \
-                python ../extensions/plugins/pr-review/scripts/agent_script.py
+              cd "$RUNNER_TEMP/pr-review-workspace"
+              uv run --no-config --no-project --with "$OPENHANDS_SDK_PACKAGE" --with openhands-tools --with lmnr \
+                python "$GITHUB_WORKSPACE/extensions/plugins/pr-review/scripts/agent_script.py"
 
         - name: Upload logs as artifact
           uses: actions/upload-artifact@v4
@@ -298,6 +326,6 @@ runs:
           if: success()
           with:
               name: pr-review-trace-${{ github.event.pull_request.number }}
-              path: pr-repo/laminar_trace_info.json
+              path: ${{ runner.temp }}/pr-review-workspace/laminar_trace_info.json
               retention-days: 30
               if-no-files-found: ignore

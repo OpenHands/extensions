@@ -71,4 +71,3 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
               run: python .github/scripts/refresh_linked_pr_checks.py
-

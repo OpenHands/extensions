@@ -28,4 +28,3 @@ jobs:
           name: vscode-app-${{ github.sha }}
           path: dist/apps/vscode
           if-no-files-found: error
-
