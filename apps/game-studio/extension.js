@@ -17,9 +17,12 @@ const LAST_GAME_PORT = 12999;
 // A port another game's server already answers on is skipped; at most this many are asked.
 const PORT_PROBES = 20;
 const PORT_PROBE_TIMEOUT_MS = 1500;
-// The game-dev skill reads this line; on Cloud the agent keeps port 12000 (WORKER_1).
+// The game-dev skill reads this line on a local Agent Server.
 const PORT_LINE = "Port for this game on a local Agent Server:";
 const PREVIEW_NAME = "WORKER_1";
+// On Cloud the Game tab frames the sandbox's WORKER_1 URL, so the message names
+// its port itself: the agent may not have the game-dev skill.
+const CLOUD_PORT_LINE = `Serve the game on port ${LOCAL_PORT}: the Game tab shows this sandbox's ${PREVIEW_NAME} URL, which is port ${LOCAL_PORT}.`;
 const FEEDBACK_PREFIX = "Game feedback from the Game tab:";
 // The game-dev skill triggers on "game"; the user's words follow unchanged.
 const START_PREFIX = "Make this game in Game Studio:";
@@ -321,9 +324,11 @@ function createPlayer(scope, { host, conversationId, studio }) {
     try {
       await host.conversation.wake?.(conversationId);
       if (scope.disposed) return;
-      const game = host.backend?.kind === "cloud" || !studio ? undefined : await studio.find(conversationId);
+      const cloud = host.backend?.kind === "cloud";
+      const game = cloud || !studio ? undefined : await studio.find(conversationId);
       if (scope.disposed) return;
-      await host.conversation.send(conversationId, game?.port ? `${SERVE_AGAIN}\n\n${PORT_LINE} ${game.port}` : SERVE_AGAIN);
+      const portLine = cloud ? CLOUD_PORT_LINE : game?.port ? `${PORT_LINE} ${game.port}` : "";
+      await host.conversation.send(conversationId, portLine ? `${SERVE_AGAIN}\n\n${portLine}` : SERVE_AGAIN);
       if (!scope.disposed) setNote("Asked the agent to serve the game again. The game reloads when the agent is done.");
     } catch (error) {
       if (!scope.disposed) setNote(`Could not ask the agent: ${errorMessage(error)}`, true);
@@ -728,10 +733,11 @@ function mountStart({ host, container, navigate, studio }) {
     async submit(text) {
       // Saved games' ports must be known before picking one.
       await studio.load().catch(() => {});
-      // Only a local game's port is on this machine; on Cloud the line is ignored.
-      const local = host.backend?.kind !== "cloud" && typeof fetch === "function";
-      const port = await studio.nextPort(local ? localPortAnswers : null);
-      const message = `${START_PREFIX}\n\n${text}${port ? `\n\n${PORT_LINE} ${port}` : ""}`;
+      // Only a local game gets its own port; on Cloud each sandbox has its own 12000.
+      const cloud = host.backend?.kind === "cloud";
+      const port = cloud ? null : await studio.nextPort(typeof fetch === "function" ? localPortAnswers : null);
+      const portLine = cloud ? CLOUD_PORT_LINE : port ? `${PORT_LINE} ${port}` : "";
+      const message = `${START_PREFIX}\n\n${text}${portLine ? `\n\n${portLine}` : ""}`;
       let conversationId;
       try {
         ({ conversationId } = await host.conversation.start({ message }));

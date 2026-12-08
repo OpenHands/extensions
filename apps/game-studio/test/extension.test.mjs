@@ -579,7 +579,11 @@ describe("studio: start a game", () => {
     const fake = studioHost();
     const { view, calls, navigations } = await startGame(fake.options, "  a space shooter where\nasteroids split  ");
     assert.deepEqual(calls.start, [
-      { message: "Make this game in Game Studio:\n\na space shooter where\nasteroids split\n\nPort for this game on a local Agent Server: 12001" },
+      {
+        message:
+          "Make this game in Game Studio:\n\na space shooter where\nasteroids split\n\n" +
+          "Serve the game on port 12000: the Game tab shows this sandbox's WORKER_1 URL, which is port 12000.",
+      },
     ]);
     assert.match(calls.start[0].message, /game/i, "the game-dev skill triggers on 'game'");
     assert.deepEqual(navigations, [`${PAGE}/${CONVERSATION}`]);
@@ -589,7 +593,7 @@ describe("studio: start a game", () => {
     assert.equal(options, undefined, "user scope is the default");
     assert.equal(value.title, "a space shooter where asteroids split");
     assert.equal(value.request, "a space shooter where\nasteroids split");
-    assert.equal(value.port, 12001);
+    assert.equal(value.port, undefined, "a Cloud game has no port of its own");
     assert.ok(Number.isFinite(value.createdAt));
 
     assert.equal(view.q("h1").textContent, "a space shooter where asteroids split");
@@ -992,7 +996,7 @@ describe("studio: one port per game, and the games list", () => {
   });
   afterEach(() => mock.restoreAll());
 
-  it("skips ports another server answers on, and asks nothing on Cloud", async () => {
+  it("skips ports another server answers on, and on Cloud asks nothing and names port 12000", async () => {
     answering = new Set([12001, 12002]);
     const fake = local({ "games/a": { title: "A", createdAt: 1, port: 12003 } });
     const { calls } = await startGame(fake.options, "pong");
@@ -1001,7 +1005,8 @@ describe("studio: one port per game, and the games list", () => {
 
     probed.length = 0;
     const cloud = await startGame(studioHost().options, "pong");
-    assert.match(cloud.calls.start[0].message, /: 12001$/);
+    assert.match(cloud.calls.start[0].message, /\n\nServe the game on port 12000: .*WORKER_1 URL, which is port 12000\.$/);
+    assert.doesNotMatch(cloud.calls.start[0].message, /local Agent Server/);
     assert.deepEqual(probed, []);
   });
 
@@ -1232,6 +1237,7 @@ describe("studio: paused and deleted sandboxes", () => {
     assert.deepEqual(order, [`wake ${CONVERSATION}`, "send The game preview does not answer"]);
     assert.match(calls.send[0][1], SERVE);
     assert.doesNotMatch(calls.send[0][1], /Port for this game/, "Cloud games keep WORKER_1");
+    assert.match(calls.send[0][1], /\n\nServe the game on port 12000: .*WORKER_1 URL, which is port 12000\.$/);
     assert.match(view.q(".preview .note").textContent, /Asked the agent to serve the game again/);
     assert.equal(view.button("Serve the game again").disabled, false);
   });
