@@ -2604,6 +2604,51 @@ def test_the_maximum_is_configurable_through_the_rendered_config(tmp_path, monke
     assert set(one.dispatcher.seen) == {"101:pr:5"}
 
 
+def test_a_quoted_maximum_from_the_rendered_config_bounds_the_scan(
+    tmp_path, monkeypatch
+):
+    """The catalog renders the bound as a quoted string ("1"), and the scan reads
+    config.json as github_client loaded it, not load_config's coerced copy. The
+    intake must read "1" as 1 rather than compare an int with a str (#1047)."""
+    module, (one,) = _scan_reviewers(tmp_path, monkeypatch, ["owner/one"], max_new="1")
+    _wire_scan(
+        one,
+        [
+            _eligible_pr(5, "head-5", 500, "2026-01-01T00:00:00Z"),
+            _eligible_pr(6, "head-6", 600, "2026-01-02T00:00:00Z"),
+        ],
+        101,
+    )
+
+    _run_scan(module, [one])
+
+    assert set(one.dispatcher.seen) == {"101:pr:5"}
+
+
+@pytest.mark.parametrize("bad", [0, True, 2.5, "three"])
+def test_the_intake_rejects_a_misbehaving_maximum(tmp_path, monkeypatch, bad):
+    """The intake applies load_config's rules, so a bound load_config would
+    refuse never starts `True` conversations or none at all."""
+    module = worker("github-pr-reviewer", tmp_path, monkeypatch)
+    intake = module.ReviewIntake()
+    started = []
+    intake.register(
+        {
+            "priority": 1,
+            "created_at": "2026-01-01T00:00:00Z",
+            "repository": "owner/repo",
+            "number": 1,
+            "config": {"max_new_per_run": bad},
+            "start": lambda: started.append(1)
+            or {"disposition": "created", "conversation_id": "1"},
+        }
+    )
+
+    with pytest.raises(ValueError, match="max_new_per_run"):
+        intake.drain()
+    assert started == []
+
+
 def test_the_rendered_config_defaults_the_maximum_to_two(tmp_path, monkeypatch):
     """An unset max_new_per_run still bounds a scheduled scan to two."""
     module, (one,) = _scan_reviewers(tmp_path, monkeypatch, ["owner/one"])
