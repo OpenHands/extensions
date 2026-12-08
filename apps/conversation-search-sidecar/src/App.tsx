@@ -38,7 +38,7 @@ function formatBytes(value: number): string {
   const index = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
   return `${(value / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`;
 }
-function plainExcerpt(value: string): string { return value.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim(); }
+function plainExcerpt(value: string): string { return value.replace(/[<>]/g, "").replace(/\s+/g, " ").trim(); }
 
 export function conversationPath(conversationId: string, backendId?: string | null): string {
   const path = `/conversations/${encodeURIComponent(conversationId)}`;
