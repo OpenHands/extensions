@@ -718,3 +718,65 @@ def test_cloud_error_retry_renders_the_prompt_for_its_conversation(monkeypatch):
 
     assert result["disposition"] == "retried"
     assert cloud.sent == [f"review as {current}"]
+
+
+def test_stuck_conversation_retries_its_delivery_with_a_note(monkeypatch):
+    """A stuck conversation (the SDK loop detector fired) is resumed, not stranded."""
+    state = {
+        _state_key("repo:pr:9"): {
+            "subject": "repo:pr:9",
+            "conversation_id": "22222222-2222-4222-8222-222222222222",
+            "delivery": "head-1",
+        }
+    }
+    _fake_kv(monkeypatch, state)
+    conversation = _errored_local_conversation(monkeypatch)
+    conversation.state.execution_status = ConversationExecutionStatus.STUCK
+
+    with _dispatcher(monkeypatch) as dispatcher:
+        result = dispatcher.deliver("repo:pr:9", "head-1", "old")
+
+    assert result["disposition"] == "retried"
+    (sent,) = conversation.send_message.call_args.args
+    assert sent == agent_conversation._STUCK_NOTE + "old"
+    conversation.run.assert_called_once_with(blocking=False)
+    assert state[_state_key("repo:pr:9")]["error_retries"] == 1
+
+
+def test_stuck_conversation_stops_retrying_after_the_bound(monkeypatch):
+    state = {
+        _state_key("repo:pr:9"): {
+            "subject": "repo:pr:9",
+            "conversation_id": "22222222-2222-4222-8222-222222222222",
+            "delivery": "head-1",
+            "error_retries": agent_conversation._MAX_ERROR_RETRIES,
+        }
+    }
+    _fake_kv(monkeypatch, state)
+    conversation = _errored_local_conversation(monkeypatch)
+    conversation.state.execution_status = ConversationExecutionStatus.STUCK
+
+    with _dispatcher(monkeypatch) as dispatcher:
+        result = dispatcher.deliver("repo:pr:9", "head-1", "old")
+
+    assert result["disposition"] == "deduplicated"
+    conversation.send_message.assert_not_called()
+
+
+def test_cloud_run_retries_a_delivery_whose_conversation_is_stuck(monkeypatch):
+    state = {
+        _state_key("repo:pr:7"): {
+            "conversation_id": "22222222-2222-4222-8222-222222222222",
+            "delivery": "revision-1",
+            "head": "sha-1",
+        }
+    }
+    _fake_kv(monkeypatch, state)
+    cloud = _FakeCloud({"sandbox_status": "RUNNING", "execution_status": "stuck"})
+
+    with _cloud_dispatcher(monkeypatch, cloud) as dispatcher:
+        result = dispatcher.deliver("repo:pr:7", "revision-1", "review it", head="sha-1")
+
+    assert result["disposition"] == "retried"
+    assert cloud.sent == [agent_conversation._STUCK_NOTE + "review it"]
+    assert state[_state_key("repo:pr:7")]["error_retries"] == 1

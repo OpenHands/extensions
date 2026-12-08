@@ -40,6 +40,11 @@ _CLOUD_POLL_SECONDS = 3
 # retry its work is stranded; without a bound, a conversation that fails the
 # same way every time would be re-run on every scan.
 _MAX_ERROR_RETRIES = 2
+_STUCK_NOTE = (
+    "Your previous attempt on this revision ended stuck (the same action "
+    "repeated). Check the current state of the repository and the pull request, "
+    "continue from there, and do not repeat the command that failed.\n\n"
+)
 
 
 def _register_tools() -> None:
@@ -409,13 +414,15 @@ class AgentConversationDispatcher:
             if status in ("idle", "paused"):
                 self._cloud.run(conversation)
                 return "resumed", current_id
-            if status == "error" and can_retry:
-                # The delivery matched but its conversation died before the work
-                # finished, so send the revision again rather than strand it.
-                # The API reports an execution status only while the sandbox
-                # runs, so an errored conversation whose sandbox was already
-                # paused is not seen here and keeps reporting deduplicated.
-                self._cloud.send(conversation, _render(prompt, current_id))
+            if status in ("error", "stuck") and can_retry:
+                # The delivery matched but its conversation died (error) or
+                # looped on one action (stuck) before the work finished, so send
+                # the revision again rather than strand it. The API reports an
+                # execution status only while the sandbox runs, so an errored
+                # conversation whose sandbox was already paused is not seen here
+                # and keeps reporting deduplicated.
+                note = _STUCK_NOTE if status == "stuck" else ""
+                self._cloud.send(conversation, note + _render(prompt, current_id))
                 return "retried", current_id
             return "deduplicated", current_id
         self._cloud.send(conversation, _render(prompt, current_id))
@@ -469,16 +476,24 @@ class AgentConversationDispatcher:
                     ):
                         conversation.update_secrets(self._secrets)
                         conversation.run(blocking=False)
-                    elif (
-                        conversation.state.execution_status
-                        == ConversationExecutionStatus.ERROR
-                        and can_retry
+                    elif can_retry and conversation.state.execution_status in (
+                        ConversationExecutionStatus.ERROR,
+                        ConversationExecutionStatus.STUCK,
                     ):
-                        # The delivery matched but its conversation died before
-                        # the work finished, so send the revision again rather
-                        # than strand it.
+                        # The delivery matched but its conversation died (error)
+                        # or looped on one action (stuck) before the work
+                        # finished, so send the revision again rather than
+                        # strand it. The SDK opens a fresh stuck-detection
+                        # window when a stuck conversation is resumed.
+                        stuck = (
+                            conversation.state.execution_status
+                            == ConversationExecutionStatus.STUCK
+                        )
                         conversation.update_secrets(self._secrets)
-                        conversation.send_message(_render(prompt, conversation_id))
+                        conversation.send_message(
+                            (_STUCK_NOTE if stuck else "")
+                            + _render(prompt, conversation_id)
+                        )
                         conversation.run(blocking=False)
                         disposition = "retried"
                     else:
