@@ -78,6 +78,42 @@ append-only history; adding a note to a finished ticket reopens it.
 In-progress cards show the worker's most recent action as it happens, so you
 can see an agent working without opening its conversation.
 
+## Cleanup
+
+The ⚙ popover ends with three cleanup controls, and every card carries a
+`✕ delete` chip (the ticket drawer has the same button):
+
+- **Delete a request** — one card, from the card itself or its drawer.
+- **Clear finished tickets** — every completed card in one go: FINISHED, plus
+  VERIFIED when the archive lane is showing. Pending, in-progress and needs-you
+  cards stay.
+- **Reset board** — empties every lane. The workspace stays registered and
+  selected with its name, colour, theme, agent settings, request settings and
+  manager automation, run history included.
+- **Remove workspace** — unregisters the workspace from the Kanban Manager and
+  deletes its manager automation (`PATCH {"enabled": false}` then
+  `DELETE /api/automation/v1/{id}`), so it stops dispatching runs and leaves
+  Canvas's Automate list. The project directory, its Git repository, the source
+  code and the registered Agent Canvas workspace are **not** touched; board
+  data stays on disk under the store directory.
+
+Each one opens an explicit confirmation that names what will go, and Cancel,
+Escape or the backdrop performs no write at all.
+
+Two safety rules come with them:
+
+- **A running worker blocks its own removal.** Deleting a card, the bulk clear,
+  the reset and the workspace removal are all refused while an affected
+  ticket's conversation still reports a non-terminal execution status — and
+  while its status cannot be established at all, because a lookup that failed
+  cannot prove a worker is idle. The refusal is shown in the board's notice
+  bar and nothing is written. A conversation that no longer exists protects
+  nothing.
+- **A deleted conversation is labelled, not linked.** When the conversation
+  behind a ticket answers 404, the card and the drawer show
+  `conversation deleted` instead of an "open conversation" link that would land
+  on a 404, and the card stops pulsing from the metadata it had cached.
+
 ## The manager
 
 The control in the top right owns the manager automation for the selected
@@ -144,6 +180,14 @@ Two consequences worth knowing:
   board, that means a ticket created moments earlier never appears at all.
   Both the listing and `readJson` defeat it per request; attachment blobs are
   immutable and stay cacheable.
+- **Deleting a ticket marks it; it does not unlink it.** The file API has an
+  upload and no delete, so a removed ticket is written back with
+  `deleted: true` / `deleted_at` and every reader filters it out — the
+  extension on both layouts (per-ticket `tickets/` and a legacy `board.json`),
+  and the manager automation in `src/automation/vibestore.py`, so a removed
+  card is never dispatched again. Orphaned files are left in place: nothing in
+  the API could reclaim them, and a workspace re-selected at the same path
+  registers a fresh id, so old data cannot come back.
 
 ## Build
 
@@ -172,13 +216,21 @@ manifest's `entrypoint`, so the declared and built paths cannot drift.
 
 `test/extension.test.js` mounts the built bundle against a linkedom DOM and a
 fake host, and covers rendering, lane sorting, the submit path, the manager
-start/stop control and disposal. It runs on the bundle rather than the
+start/stop control, the cleanup actions (per-ticket delete, bulk clear, reset,
+workspace removal, their confirmation gates, the running-worker refusal and the
+deleted-conversation state) and disposal. It runs on the bundle rather than the
 sources, so a broken build fails the suite.
 
-`test/manager.test.mjs` checks the browser-built tarball with real GNU tar. It
-also has two tests that talk to a running automation backend; they skip unless
-a session key is available (`OH_SESSION_API_KEYS_0`, plus `VIBE_TEST_INGRESS`
-if it is not on `http://127.0.0.1:8000`).
+`test/live.test.mjs` covers the derived board state directly, because the
+interesting behaviour there is the cache policy: a conversation that was
+running and is then deleted must stop being reported as a live worker rather
+than be replayed from cached metadata.
+
+`test/manager.test.mjs` checks the browser-built tarball with real GNU tar, and
+covers the manager automation's disable-then-delete removal including its 404
+tolerance. It also has two tests that talk to a running automation backend;
+they skip unless a session key is available (`OH_SESSION_API_KEYS_0`, plus
+`VIBE_TEST_INGRESS` if it is not on `http://127.0.0.1:8000`).
 
 The upstream repository additionally has tests that drive the real Agent Server
 file API; those need a running server and are not included here.

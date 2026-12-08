@@ -60,6 +60,16 @@ export function stamp(doc, fields) {
   return { ...doc, ...fields, rev: (doc.rev || 0) + 1, writer: newId() };
 }
 
+/* The file API can upload but not delete, so removing a ticket writes a
+   marker instead of unlinking anything: the ticket file stays where it is
+   with `deleted: true` and every reader filters it out. That is what makes a
+   deletion survive the 5s poll, a page reload and an Agent Canvas restart —
+   the board is re-read from the filesystem each time, and a marked ticket is
+   simply not on it any more. */
+export function isDeleted(ticket) {
+  return !!ticket?.deleted;
+}
+
 /* Tickets come back in directory-listing order, so the board imposes its own.
    `sort_order` is assigned per column by drag-to-reorder; created_at breaks
    ties, which is what makes a stale sort_order on a new ticket harmless. */
@@ -418,6 +428,26 @@ export class Store {
     });
   }
 
+  /* Unregister a workspace from the Kanban Manager.
+
+     Only the index record goes: the project directory, its Git repository and
+     the Agent Canvas workspace are none of this app's business, and the
+     orphaned ticket files stay on disk because there is no endpoint that could
+     remove them. Re-selecting the path later registers a fresh workspace with
+     a new id, so nothing that was deleted can come back. */
+  async removeWorkspace(wsId) {
+    let removed = null;
+    await this.mutateIndex((index) => {
+      const ws = index.workspaces.find((w) => w.id === wsId);
+      if (!ws) return null;
+      index.workspaces = index.workspaces.filter((w) => w.id !== wsId);
+      removed = ws;
+      return ws;
+    });
+    if (!removed) throw new Error("workspace not found");
+    return removed;
+  }
+
   // ------------------------------------------------------------------ boards
 
   /* Rebuild the board by listing tickets/ and reading each ticket.json. Reads
@@ -435,7 +465,7 @@ export class Store {
     return {
       version: 2,
       workspace_id: wsId,
-      tickets: tickets.filter(Boolean).sort(byPriority),
+      tickets: tickets.filter((t) => t && !isDeleted(t)).sort(byPriority),
     };
   }
 
@@ -444,7 +474,10 @@ export class Store {
   async readLegacyBoard(wsId) {
     const board = await this.readJson(await this.boardPath(wsId), null);
     if (!board) return { version: 2, workspace_id: wsId, tickets: [] };
-    return { ...board, tickets: (board.tickets || []).sort(byPriority) };
+    return {
+      ...board,
+      tickets: (board.tickets || []).filter((t) => !isDeleted(t)).sort(byPriority),
+    };
   }
 
   async readTicket(wsId, ticketId) {
@@ -567,6 +600,72 @@ export class Store {
       ticket.updated_at = now;
       return ticket;
     });
+  }
+
+  // --------------------------------------------------------------- cleanup
+
+  /* Remove every ticket matching `predicate`; returns the ids removed.
+
+     Both layouts are handled here so a workspace that has never been migrated
+     off the single board.json gets the same outcome: there the tickets are
+     dropped from the document, per-ticket they are marked. Nothing outside the
+     store directory is touched. */
+  async deleteTickets(wsId, predicate) {
+    const ids = await this.listTicketIds(wsId);
+    if (ids === null) return this.deleteLegacyTickets(wsId, predicate);
+
+    const board = await this.readBoard(wsId);
+    const doomed = board.tickets.filter(predicate);
+    for (const ticket of doomed) {
+      await this.mutateTicket(wsId, ticket.id, (doc) => {
+        doc.deleted = true;
+        doc.deleted_at = nowTs();
+        return doc;
+      });
+    }
+    return doomed.map((t) => t.id);
+  }
+
+  async deleteTicket(wsId, ticketId) {
+    const removed = await this.deleteTickets(wsId, (t) => t.id === ticketId);
+    return removed.includes(ticketId);
+  }
+
+  /* Every completed ticket on the board: FINISHED, plus VERIFIED when the
+     archive lane is showing. */
+  async clearFinished(wsId, { includeVerified = false } = {}) {
+    const done = new Set(["finished", ...(includeVerified ? [VERIFIED] : [])]);
+    return this.deleteTickets(wsId, (t) => done.has(t.status));
+  }
+
+  async resetBoard(wsId) {
+    return this.deleteTickets(wsId, () => true);
+  }
+
+  async deleteLegacyTickets(wsId, predicate) {
+    const path = await this.boardPath(wsId);
+    const removed = new Set();
+    await this.serialize(() => this.mutateDoc(
+      path,
+      () => this.readJson(path, { version: 1, workspace_id: wsId, tickets: [] }),
+      (board) => this.writeLegacyBoard(wsId, board),
+      (board) => {
+        board.tickets = (board.tickets || []).filter((ticket) => {
+          if (isDeleted(ticket) || !predicate(ticket)) return true;
+          removed.add(ticket.id);
+          return false;
+        });
+        return board;
+      },
+    ));
+    return [...removed];
+  }
+
+  async writeLegacyBoard(wsId, board) {
+    const stamped = stamp(board, {});
+    await this.writeJson(await this.boardPath(wsId), stamped);
+    this.writes += 1;
+    return stamped.writer;
   }
 
   /* Reordering writes one file per moved card. Only tickets whose sort_order
