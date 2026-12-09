@@ -11,7 +11,8 @@ contribution graphs (heatmaps) and usage stats.
 - **GitHub integration** — enter a GitHub username in the settings panel to
   fetch public profile data and recent events from the GitHub REST API. The
   events are rendered as a second contribution heatmap. The username is
-  persisted in `localStorage`.
+  persisted in `localStorage`. GitHub data loads when you open the page, save
+  the username, or click **Refresh**. The minute timer refreshes OpenHands data.
 - **LLM usage stats** — aggregates token counts (prompt, completion, total)
   from conversation events that include `llm_metrics`, `token_usage`, or
   `usage` fields. Breaks down usage by model.

@@ -278,46 +278,25 @@ function normalizePage(response, label) {
   };
 }
 
-async function fetchPaginated(host, basePath, disposed, maxItems, onProgress) {
+async function fetchPaginated(host, basePath, disposed, maxItems, { startPageId = null, onProgress } = {}) {
   const items = [];
-  let pageId = null;
-  let pages = 0;
+  let pageId = startPageId;
   const maxPages = Math.ceil(maxItems / 100) + 1;
-  do {
-    const params = new URLSearchParams({ limit: "100" });
+  for (let pages = 0; pages < maxPages; pages++) {
+    const params = new URLSearchParams({ limit: String(Math.min(100, maxItems - items.length)) });
     if (pageId) params.set("page_id", pageId);
     const response = await host.agentServer.request({ path: `${basePath}?${params}` });
-    if (disposed()) return { items, truncated: false };
+    if (disposed()) break;
     const page = normalizePage(response, basePath.includes("events") ? "Event search" : "Conversation search");
     items.push(...page.items);
-    pages++;
     onProgress?.(items.length);
-    // Terminate on repeated cursor (server bug) or item cap
+    // The final page can grow. Reuse its input cursor on the next poll.
+    if (!page.nextPageId) return { items, truncated: false, resumePageId: pageId };
     if (page.nextPageId === pageId) break;
     pageId = page.nextPageId;
-    if (items.length >= maxItems) return { items: items.slice(0, maxItems), truncated: true };
-  } while (pageId && pages < maxPages);
-  return { items, truncated: pages >= maxPages || items.length >= maxItems };
-}
-
-async function fetchEventsFromCursor(host, basePath, disposed, maxItems, startPageId) {
-  const items = [];
-  let pageId = startPageId ?? null;
-  let pages = 0;
-  const maxPages = Math.ceil(maxItems / 100) + 1;
-  do {
-    const params = new URLSearchParams({ limit: "100" });
-    if (pageId) params.set("page_id", pageId);
-    const response = await host.agentServer.request({ path: `${basePath}?${params}` });
-    if (disposed()) return { items, nextPageId: pageId };
-    const page = normalizePage(response, "Event search");
-    items.push(...page.items);
-    pages++;
-    if (page.nextPageId === pageId) break;
-    pageId = page.nextPageId;
-    if (items.length >= maxItems) return { items: items.slice(0, maxItems), nextPageId: pageId };
-  } while (pageId && pages < maxPages);
-  return { items, nextPageId: pageId };
+    if (items.length >= maxItems) break;
+  }
+  return { items, truncated: true, resumePageId: pageId };
 }
 
 // ─── Stats normalization ───────────────────────────────────────────────────
@@ -1450,6 +1429,8 @@ function parseRoute(path) {
 function mountUsage(host, { container, path, navigate }) {
   let disposed = false;
   let pollTimer = null;
+  let pendingPoll = null;
+  const pollCursors = new Map();
   let db = null;
 
   const style = el("style");
@@ -1504,6 +1485,7 @@ function mountUsage(host, { container, path, navigate }) {
 
   async function loadData() {
     state.loading = true;
+    pollCursors.clear();
     state.error = null;
     state.loadedCount = 0;
     paint();
@@ -1514,9 +1496,8 @@ function mountUsage(host, { container, path, navigate }) {
       await pruneExpired(db);
 
       // Fetch conversations
-      const convResult = await fetchPaginated(host, "/api/conversations/search", isDisposed, MAX_CONVERSATIONS, (count) => {
-        state.loadedCount = count;
-        paint();
+      const convResult = await fetchPaginated(host, "/api/conversations/search", isDisposed, MAX_CONVERSATIONS, {
+        onProgress: (count) => { state.loadedCount = count; paint(); },
       });
       if (disposed) return;
 
@@ -1552,6 +1533,7 @@ function mountUsage(host, { container, path, navigate }) {
               MAX_EVENTS_PER_CONVERSATION
             );
             if (disposed) return [];
+            pollCursors.set(conv.id, evResult.resumePageId);
             if (evResult.truncated) truncatedAny = true;
             const statsEvents = evResult.items.filter(isStatsEvent);
             const samples = [];
@@ -1572,7 +1554,6 @@ function mountUsage(host, { container, path, navigate }) {
       state.allSamples = allSamples;
       state.allDeltas = computeDeltas(allSamples);
       state._deltaByKey = buildLastByKey(allSamples);
-      state._pollCursors = new Map();
 
       // Cache samples
       await cacheSamples(db, allSamples);
@@ -1590,29 +1571,30 @@ function mountUsage(host, { container, path, navigate }) {
     }
   }
 
-  state.refresh = () => loadData();
+  state.refresh = async () => {
+    if (pendingPoll) await pendingPoll;
+    if (!disposed && !state.loading) await loadData();
+  };
 
   // Initial load
   loadData();
 
   // Poll for active conversations
-  pollTimer = window.setInterval(async () => {
-    if (disposed) return;
+  async function pollActiveConversations() {
     const active = state.conversations.filter((c) => c.status === "running" || c.status === "idle");
     if (active.length === 0) return;
     const byKey = state._deltaByKey;
-    const cursors = state._pollCursors ?? new Map();
 
     for (const conv of active) {
       if (disposed) return;
       try {
         const basePath = `/api/conversations/${encodeURIComponent(conv.id)}/events/search`;
-        const cursor = cursors.get(conv.id);
-        const evResult = await fetchEventsFromCursor(host, basePath, isDisposed, MAX_EVENTS_PER_CONVERSATION, cursor);
+        const evResult = await fetchPaginated(host, basePath, isDisposed, MAX_EVENTS_PER_CONVERSATION, {
+          startPageId: pollCursors.get(conv.id),
+        });
         if (disposed) return;
 
-        // Update cursor for next poll — falls back to null to resume from start
-        cursors.set(conv.id, evResult.nextPageId);
+        pollCursors.set(conv.id, evResult.resumePageId);
 
         const statsEvents = evResult.items.filter(isStatsEvent);
         const samples = [];
@@ -1630,6 +1612,11 @@ function mountUsage(host, { container, path, navigate }) {
         // Ignore polling errors — cursor may be stale on next cycle
       }
     }
+  }
+
+  pollTimer = window.setInterval(() => {
+    if (disposed || state.loading || pendingPoll) return;
+    pendingPoll = pollActiveConversations().finally(() => { pendingPoll = null; });
   }, POLL_INTERVAL_MS);
 
   return () => {

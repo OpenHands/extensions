@@ -1,6 +1,6 @@
 # Conversation Trace
 
-Conversation Trace adds a routed Agent Canvas page for inspecting any conversation on the active Agent Server as a complete chronological event ledger.
+Conversation Trace adds a routed Agent Canvas page for inspecting any conversation on the active Agent Server as a chronological event ledger.
 
 The page provides:
 
@@ -37,7 +37,7 @@ After enabling, open `/extensions/conversation-trace/trace`, select a conversati
 
 ## Current limitations
 
-Canvas Extension host API 1 exposes authenticated REST requests but no extension WebSocket helper. Conversation Trace therefore polls active histories every five seconds rather than subscribing to live events. The page limits a single rendered trace to 5,000 events to keep browser interaction responsive.
+Canvas Extension host API 1 exposes authenticated REST requests but no extension WebSocket helper. Conversation Trace therefore polls active histories every five seconds rather than subscribing to live events. The page displays the newest 5,000 events in chronological order. Each poll reads back to the last event already shown.
 
 ## Source
 

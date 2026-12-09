@@ -278,6 +278,49 @@ describe("Usage Insights extension", () => {
     cleanup();
   });
 
+  it("polls only the tail of each active history and waits for a slow poll", async () => {
+    const interval = vi.spyOn(window, "setInterval");
+    const { mountPage, navigate, request } = setup();
+    const active = ["a", "b", "c"].map((id) => conversation({ id, execution_status: "idle" }));
+    const history = Array.from({ length: 1500 }, (_, i) => messageEvent({ id: String(i) }));
+    let holdPoll;
+    request.mockImplementation(async ({ path }) => {
+      if (path.startsWith("/api/conversations/search")) return { items: active, next_page_id: null };
+      if (holdPoll) await holdPoll;
+      const params = new URLSearchParams(path.split("?")[1]);
+      const start = params.has("page_id") ? history.findIndex((event) => event.id === params.get("page_id")) : 0;
+      const end = start + Number(params.get("limit"));
+      return { items: history.slice(start, end), next_page_id: history[end]?.id ?? null };
+    });
+    const container = document.createElement("div");
+    const cleanup = mountPage({ container, path: "", navigate });
+    await vi.waitFor(() => expect(container.querySelector(".usage-insights__button--primary").disabled).toBe(false));
+    const poll = interval.mock.calls.find(([, delay]) => delay === 10000)[0];
+    expect(request.mock.calls.filter(([{ path }]) => path.includes("/events/"))).toHaveLength(45);
+
+    request.mockClear();
+    let release;
+    holdPoll = new Promise((resolve) => { release = resolve; });
+    poll();
+    poll();
+    expect(request).toHaveBeenCalledTimes(1);
+    release();
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    expect(request.mock.calls.map(([{ path }]) => path)).toEqual(active.map(({ id }) =>
+      `/api/conversations/${id}/events/search?limit=100&page_id=1400`));
+
+    history.push(statsEvent({ id: "1500" }));
+    request.mockClear();
+    poll();
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(6));
+    expect(request.mock.calls.filter(([{ path }]) => path.endsWith("page_id=1500"))).toHaveLength(3);
+    request.mockClear();
+    poll();
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    expect(request.mock.calls.every(([{ path }]) => path.endsWith("page_id=1500"))).toBe(true);
+    cleanup();
+  });
+
   it("terminates pagination on repeated cursor and renders partial coverage", async () => {
     const { mountPage, navigate, container: _c } = setup({
       conversationPages: [

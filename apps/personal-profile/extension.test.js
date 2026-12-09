@@ -184,6 +184,32 @@ describe("Personal Profile extension", () => {
     vi.restoreAllMocks();
   });
 
+  it("keeps the GitHub profile across minute polls and reloads it on explicit Refresh", async () => {
+    localStorage.setItem("personal-profile:github-username", "octocat");
+    const interval = vi.spyOn(window, "setInterval");
+    const github = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => ({
+      ok: true, status: 200, json: async () => url.includes("/events?") ? [] : { login: "octocat" },
+    }));
+    const { host, getMount, request } = makeHost();
+    activate(host);
+    const container = document.createElement("div");
+    const cleanup = getMount()({ container, path: "", navigate: vi.fn() });
+    await vi.waitFor(() => expect(container.textContent).toContain("@octocat"));
+    const poll = interval.mock.calls.find(([, delay]) => delay === 60000)[0];
+    const refresh = () => container.querySelector(".pp-actions button");
+    for (let minute = 1; minute <= 3; minute++) {
+      poll();
+      await vi.waitFor(() => expect(refresh().disabled).toBe(false));
+      expect(container.textContent).toContain("@octocat");
+    }
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(github).toHaveBeenCalledTimes(2);
+    refresh().click();
+    await vi.waitFor(() => expect(github).toHaveBeenCalledTimes(4));
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
   it("handles GitHub API errors gracefully", async () => {
     localStorage.setItem("personal-profile:github-username", "baduser");
     vi.spyOn(globalThis, "fetch").mockResolvedValue({

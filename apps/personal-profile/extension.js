@@ -512,6 +512,11 @@ function render(root, state, host, refresh) {
         // noop
       }
     }
+    if (username !== state.githubUsername) {
+      state.githubProfile = null;
+      state.githubHeatmap = null;
+      state.githubError = null;
+    }
     state.githubUsername = username;
     refresh();
   });
@@ -621,8 +626,13 @@ export function activate(host) {
       llmUsage: null,
     };
 
-    const refresh = async () => {
-      if (disposed || state.loading) return;
+    let refreshRequested = false;
+    const refresh = async (includeGitHub = true) => {
+      if (disposed) return;
+      if (state.loading) {
+        if (includeGitHub) refreshRequested = true;
+        return;
+      }
       state.loading = true;
       state.error = null;
       render(root, state, host, () => void refresh());
@@ -689,18 +699,19 @@ export function activate(host) {
         }
         state.llmUsage = llmUsage;
 
-        // Fetch GitHub data if username is set
-        if (state.githubUsername) {
+        // GitHub is unauthenticated. Fetch on mount, Save, or explicit Refresh.
+        const username = state.githubUsername;
+        if (includeGitHub && username) {
           state.githubLoading = true;
           state.githubError = null;
           render(root, state, host, () => void refresh());
 
           try {
             const [profile, events] = await Promise.all([
-              fetchGitHubProfile(state.githubUsername),
-              fetchGitHubEvents(state.githubUsername),
+              fetchGitHubProfile(username),
+              fetchGitHubEvents(username),
             ]);
-            if (disposed) return;
+            if (disposed || username !== state.githubUsername) return;
             state.githubProfile = profile;
 
             // Build GitHub event counts by day
@@ -713,15 +724,12 @@ export function activate(host) {
             }
             state.githubHeatmap = buildHeatmap(ghCounts);
           } catch (error) {
-            if (disposed) return;
+            if (disposed || username !== state.githubUsername) return;
             state.githubError =
               error instanceof Error ? error.message : "Failed to fetch GitHub data.";
           } finally {
             if (!disposed) state.githubLoading = false;
           }
-        } else {
-          state.githubProfile = null;
-          state.githubHeatmap = null;
         }
 
         state.loaded = true;
@@ -735,14 +743,19 @@ export function activate(host) {
       } finally {
         if (!disposed) {
           state.loading = false;
-          render(root, state, host, () => void refresh());
+          if (refreshRequested) {
+            refreshRequested = false;
+            void refresh();
+          } else {
+            render(root, state, host, () => void refresh());
+          }
         }
       }
     };
 
     render(root, state, host, () => void refresh());
     void refresh();
-    const interval = window.setInterval(() => void refresh(), POLL_INTERVAL_MS);
+    const interval = window.setInterval(() => void refresh(false), POLL_INTERVAL_MS);
 
     return () => {
       disposed = true;

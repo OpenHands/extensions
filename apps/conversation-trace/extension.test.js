@@ -199,7 +199,7 @@ describe("Conversation Trace extension", () => {
 
     await vi.waitFor(() => expect(container.textContent).toContain("Run the focused test suite"));
     expect(request).toHaveBeenCalledWith({
-      path: "/api/conversations/conversation-1/events/search?limit=100",
+      path: "/api/conversations/conversation-1/events/search?limit=100&sort_order=TIMESTAMP_DESC",
     });
     expect(container.textContent).toContain("Tool calls");
     expect(container.textContent).toContain("File events");
@@ -287,6 +287,36 @@ describe("Conversation Trace extension", () => {
     await vi.waitFor(() => expect(malformedContainer.textContent).toContain("unexpected response"));
     expect(malformedContainer.querySelector(".conversation-trace__notice--error")).not.toBeNull();
     malformedCleanup();
+  });
+
+  it("loads newest pages first and stops a running trace poll at the last displayed event", async () => {
+    const interval = vi.spyOn(window, "setInterval");
+    const { mountPage, navigate, request } = setup({
+      conversationPages: [{ items: [conversation({ execution_status: "running" })], next_page_id: null }],
+      eventPages: [
+        { items: [events()[2]], next_page_id: "older" },
+        { items: [events()[1], events()[0]], next_page_id: null },
+        { items: [events()[3], events()[2]], next_page_id: "unneeded" },
+        { items: [events()[3]], next_page_id: "unneeded" },
+      ],
+    });
+    const container = document.createElement("div");
+    const cleanup = mountPage({ container, path: "conversations/conversation-1", navigate });
+    const rows = () => [...container.querySelectorAll(".conversation-trace__event")];
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    expect(rows()[0].textContent).toContain("Find the broken test");
+    const base = "/api/conversations/conversation-1/events/search?limit=100&sort_order=TIMESTAMP_DESC";
+    expect(request).toHaveBeenCalledWith({ path: base + "&page_id=older" });
+
+    const poll = interval.mock.calls.find(([, delay]) => delay === 5000)[0];
+    poll();
+    await vi.waitFor(() => expect(rows()).toHaveLength(4));
+    expect(rows().at(-1).textContent).toContain("example.js");
+    poll();
+    await Promise.resolve();
+    expect(request.mock.calls.filter(([{ path }]) => path.includes("/events/")).map(([{ path }]) => path))
+      .toEqual([base, base + "&page_id=older", base, base]);
+    cleanup();
   });
 
   it("shows token usage placeholder when no stats events exist", async () => {

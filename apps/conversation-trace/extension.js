@@ -413,15 +413,18 @@ function normalizePage(response, label) {
   return { items: page.items.filter((item) => record(item)), nextPageId: typeof page.next_page_id === "string" ? page.next_page_id : null };
 }
 
-async function fetchAll(host, path, disposed, onProgress) {
+async function fetchAll(host, path, disposed, { newestFirst, stopBeforeId, onProgress } = {}) {
   const items = [];
   let pageId = null;
   do {
-    const params = new URLSearchParams({ limit: "100" });
+    const params = new URLSearchParams({ limit: String(Math.min(100, MAX_EVENTS - items.length)) });
+    if (newestFirst) params.set("sort_order", "TIMESTAMP_DESC");
     if (pageId) params.set("page_id", pageId);
     const response = await host.agentServer.request({ path: `${path}?${params}` });
     if (disposed()) return items;
     const page = normalizePage(response, path.includes("events") ? "Event search" : "Conversation search");
+    const overlap = stopBeforeId ? page.items.findIndex((event) => event.id === stopBeforeId) : -1;
+    if (overlap >= 0) return items.concat(page.items.slice(0, overlap));
     items.push(...page.items);
     pageId = page.nextPageId;
     onProgress?.(items.length);
@@ -582,7 +585,7 @@ function renderMain(state, nodes) {
   if (!state.selectedId) {
     const empty = element("section", "conversation-trace__empty-page");
     const inner = element("div");
-    inner.append(element("div", "conversation-trace__empty-mark", "↳"), element("h2", "", "Choose a conversation"), element("p", "", "Select any run from the ledger to reconstruct its complete chronology—messages, tool calls, file mutations, commands, approvals, failures, and state changes."));
+    inner.append(element("div", "conversation-trace__empty-mark", "↳"), element("h2", "", "Choose a conversation"), element("p", "", "Select any run from the ledger to reconstruct its recent chronology—messages, tool calls, file mutations, commands, approvals, failures, and state changes."));
     empty.append(inner);
     nodes.main.append(empty);
     return;
@@ -652,7 +655,7 @@ function renderMain(state, nodes) {
     button.addEventListener("click", () => { state.selectedEventId = event.id; renderMain(state, nodes); });
     timeline.append(button);
   }
-  if (state.events.length >= MAX_EVENTS) timeline.append(element("div", "conversation-trace__truncate", `Trace limited to ${MAX_EVENTS.toLocaleString()} events for browser performance.`));
+  if (state.events.length >= MAX_EVENTS) timeline.append(element("div", "conversation-trace__truncate", `Showing the most recent ${MAX_EVENTS.toLocaleString()} events.`));
   renderInspector(inspector, selected, durations, state.events);
   body.append(timeline, inspector); nodes.main.append(body);
 }
@@ -666,6 +669,7 @@ function selectedConversationId(path) {
 function mountTrace(host, { container, path, navigate }) {
   let disposed = false;
   let pollTimer = null;
+  let newestEventId = null;
   const style = element("style"); style.textContent = STYLE;
   const root = element("section", "conversation-trace"); root.setAttribute("aria-label", "Conversation Trace");
   const layout = element("div", "conversation-trace__layout"); const sidebar = element("aside", "conversation-trace__sidebar"); const main = element("main", "conversation-trace__main");
@@ -697,11 +701,23 @@ function mountTrace(host, { container, path, navigate }) {
   }
   async function loadEvents(silent = false) {
     if (!state.selectedId || state.eventsLoading) return;
+    const previousError = state.eventError;
     state.eventsLoading = true; state.eventError = null; state.loadedCount = 0; if (!silent) paint();
     try {
-      const events = await fetchAll(host, `/api/conversations/${encodeURIComponent(state.selectedId)}/events/search`, isDisposed, (count) => { state.loadedCount = count; if (!silent) paint(); });
+      const stopBeforeId = silent ? newestEventId : null;
+      const events = await fetchAll(host, `/api/conversations/${encodeURIComponent(state.selectedId)}/events/search`, isDisposed, {
+        newestFirst: true,
+        stopBeforeId,
+        onProgress: (count) => { state.loadedCount = count; if (!silent) paint(); },
+      });
       if (disposed) return;
-      state.events = dedupeEvents(sortEvents(events)); state.eventsLoading = false; paint();
+      state.eventsLoading = false;
+      if (stopBeforeId && events.length === 0 && !previousError) return;
+      newestEventId = events[0]?.id ?? stopBeforeId;
+      const previous = stopBeforeId ? state.events : [];
+      const drop = Math.max(0, previous.length + events.length - MAX_EVENTS);
+      state.events = dedupeEvents(sortEvents([...previous.slice(drop), ...events]));
+      paint();
     } catch (error) {
       if (disposed) return;
       state.eventsLoading = false; state.eventError = error instanceof Error ? error.message : "Unable to load conversation events."; paint();

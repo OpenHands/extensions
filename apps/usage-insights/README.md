@@ -59,7 +59,7 @@ Reasoning tokens are treated as part of completion tokens by default to avoid do
 ## Current limitations
 
 - History is bounded to 500 conversations and 2,000 stats events per conversation.
-- Canvas Extension host API 1 exposes no WebSocket helper; active conversations are polled every 10 seconds.
+- Canvas Extension host API 1 exposes no WebSocket helper; active conversations are polled every 10 seconds from the last event page. A slow poll finishes before another starts.
 - The bundled catalog is a small subset of public model prices; models without a catalog match are shown as unpriced.
 
 ## Source
