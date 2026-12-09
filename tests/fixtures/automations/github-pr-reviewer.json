@@ -32,10 +32,14 @@
           },
           "contentType": "application/gzip",
           "packs": [
+            "agent_conversation.py",
             "config.json",
-            "main.py",
             "github_client.py",
+            "main.py",
             "maintainer_handoff.py",
+            "publication.py",
+            "requirements.txt",
+            "setup.sh",
             "worker.py"
           ]
         },
@@ -64,11 +68,11 @@
                 "timezone": "UTC"
               },
               "tarball_path": "oh-internal://uploads/00000000-0000-0000-0000-000000000000",
-              "entrypoint": "python3 worker.py",
+              "entrypoint": ".venv/bin/python worker.py",
               "timeout": 300,
               "template": {
                 "id": "github-pr-reviewer",
-                "version": "1.11.3",
+                "version": "1.11.4",
                 "config": {
                   "repos": [
                     "OpenHands/agent-server-gui"
@@ -80,7 +84,8 @@
                   "trigger_reviewer": "all-hands-bot",
                   "max_new_per_run": 2
                 }
-              }
+              },
+              "setup_script_path": "setup.sh"
             }
           }
         },
@@ -104,11 +109,11 @@
               "timezone": "UTC"
             },
             "tarball_path": "oh-internal://uploads/2c1f9a70-77c4-4a1e-9a9d-6f1f2b0c1d34",
-            "entrypoint": "python3 worker.py",
+            "entrypoint": ".venv/bin/python worker.py",
             "timeout": 300,
             "template": {
               "id": "github-pr-reviewer",
-              "version": "1.11.3",
+              "version": "1.11.4",
               "config": {
                 "repos": [
                   "OpenHands/agent-server-gui"
@@ -120,7 +125,8 @@
                 "trigger_reviewer": "all-hands-bot",
                 "max_new_per_run": 2
               }
-            }
+            },
+            "setup_script_path": "setup.sh"
           }
         },
         "response": {
@@ -139,7 +145,7 @@
             },
             "tarball_path": "oh-internal://uploads/8d2c1f90-7e34-4a55-b0d1-6c9e3a2f4b88",
             "setup_script_path": "setup.sh",
-            "entrypoint": "python3 worker.py",
+            "entrypoint": ".venv/bin/python worker.py",
             "timeout": 300,
             "keep_alive": null,
             "enabled": true,
@@ -177,10 +183,14 @@
           },
           "contentType": "application/gzip",
           "packs": [
+            "agent_conversation.py",
             "config.json",
-            "main.py",
             "github_client.py",
+            "main.py",
             "maintainer_handoff.py",
+            "publication.py",
+            "requirements.txt",
+            "setup.sh",
             "worker.py"
           ]
         },
@@ -209,11 +219,11 @@
                 "timezone": "UTC"
               },
               "tarball_path": "oh-internal://uploads/00000000-0000-0000-0000-000000000000",
-              "entrypoint": "python3 worker.py",
+              "entrypoint": ".venv/bin/python worker.py",
               "timeout": 300,
               "template": {
                 "id": "github-pr-reviewer",
-                "version": "1.11.3",
+                "version": "1.11.4",
                 "config": {
                   "repos": [
                     "OpenHands/agent-server-gui",
@@ -226,7 +236,8 @@
                   "trigger_reviewer": "all-hands-bot",
                   "max_new_per_run": 2
                 }
-              }
+              },
+              "setup_script_path": "setup.sh"
             }
           }
         },
@@ -250,11 +261,11 @@
               "timezone": "UTC"
             },
             "tarball_path": "oh-internal://uploads/2c1f9a70-77c4-4a1e-9a9d-6f1f2b0c1d34",
-            "entrypoint": "python3 worker.py",
+            "entrypoint": ".venv/bin/python worker.py",
             "timeout": 300,
             "template": {
               "id": "github-pr-reviewer",
-              "version": "1.11.3",
+              "version": "1.11.4",
               "config": {
                 "repos": [
                   "OpenHands/agent-server-gui",
@@ -267,7 +278,8 @@
                 "trigger_reviewer": "all-hands-bot",
                 "max_new_per_run": 2
               }
-            }
+            },
+            "setup_script_path": "setup.sh"
           }
         },
         "response": {
@@ -286,7 +298,7 @@
             },
             "tarball_path": "oh-internal://uploads/8d2c1f90-7e34-4a55-b0d1-6c9e3a2f4b88",
             "setup_script_path": "setup.sh",
-            "entrypoint": "python3 worker.py",
+            "entrypoint": ".venv/bin/python worker.py",
             "timeout": 300,
             "keep_alive": null,
             "enabled": true,
@@ -296,7 +308,7 @@
             "preset_metadata": {
               "template": {
                 "id": "github-pr-reviewer",
-                "version": "1.11.3",
+                "version": "1.11.4",
                 "config": {
                   "repos": [
                     "OpenHands/agent-server-gui",
@@ -347,11 +359,11 @@
                 "timezone": "UTC"
               },
               "tarball_path": "oh-internal://uploads/00000000-0000-0000-0000-000000000000",
-              "entrypoint": "python3 worker.py",
+              "entrypoint": ".venv/bin/python worker.py",
               "timeout": 300,
               "template": {
                 "id": "github-pr-reviewer",
-                "version": "1.11.3",
+                "version": "1.11.4",
                 "config": {
                   "repos": [
                     "OpenHands/agent-server-gui"
@@ -363,7 +375,8 @@
                   "trigger_reviewer": "all-hands-bot",
                   "max_new_per_run": 2
                 }
-              }
+              },
+              "setup_script_path": "setup.sh"
             }
           }
         },
@@ -411,10 +424,14 @@
           },
           "contentType": "application/gzip",
           "packs": [
+            "agent_conversation.py",
             "config.json",
-            "main.py",
             "github_client.py",
+            "main.py",
             "maintainer_handoff.py",
+            "publication.py",
+            "requirements.txt",
+            "setup.sh",
             "worker.py"
           ]
         },
@@ -440,11 +457,11 @@
               "timezone": "UTC"
             },
             "tarball_path": "oh-internal://uploads/2c1f9a70-77c4-4a1e-9a9d-6f1f2b0c1d34",
-            "entrypoint": "python3 worker.py",
+            "entrypoint": ".venv/bin/python worker.py",
             "timeout": 300,
             "template": {
               "id": "github-pr-reviewer",
-              "version": "1.11.3",
+              "version": "1.11.4",
               "config": {
                 "repos": [
                   "OpenHands/agent-server-gui"
@@ -456,7 +473,8 @@
                 "trigger_reviewer": "all-hands-bot",
                 "max_new_per_run": 2
               }
-            }
+            },
+            "setup_script_path": "setup.sh"
           }
         },
         "response": {
@@ -507,10 +525,14 @@
           },
           "contentType": "application/gzip",
           "packs": [
+            "agent_conversation.py",
             "config.json",
-            "main.py",
             "github_client.py",
+            "main.py",
             "maintainer_handoff.py",
+            "publication.py",
+            "requirements.txt",
+            "setup.sh",
             "worker.py"
           ]
         },
@@ -536,11 +558,11 @@
               "timezone": "UTC"
             },
             "tarball_path": "oh-internal://uploads/2c1f9a70-77c4-4a1e-9a9d-6f1f2b0c1d34",
-            "entrypoint": "python3 worker.py",
+            "entrypoint": ".venv/bin/python worker.py",
             "timeout": 300,
             "template": {
               "id": "github-pr-reviewer",
-              "version": "1.11.3",
+              "version": "1.11.4",
               "config": {
                 "repos": [
                   "OpenHands/agent-server-gui"
@@ -558,7 +580,8 @@
                 "url": "OpenHands/agent-server-gui",
                 "provider": "github"
               }
-            ]
+            ],
+            "setup_script_path": "setup.sh"
           }
         },
         "response": {
@@ -612,11 +635,11 @@
                 "filter": "contains(['OpenHands/automation'], repository.full_name) && contains(keys(@), 'pull_request') && ((action == 'review_requested' && requested_reviewer.login == 'all-hands-bot') || (action == 'submitted' && contains(keys(@), 'review') && review.user.login == 'all-hands-bot'))"
               },
               "tarball_path": "oh-internal://uploads/00000000-0000-0000-0000-000000000000",
-              "entrypoint": "python3 worker.py",
+              "entrypoint": ".venv/bin/python worker.py",
               "timeout": 300,
               "template": {
                 "id": "github-pr-reviewer",
-                "version": "1.11.3",
+                "version": "1.11.4",
                 "config": {
                   "repos": [
                     "OpenHands/automation"
@@ -628,7 +651,8 @@
                   "github_token_secret": "GITHUB_TOKEN_REVIEW",
                   "max_new_per_run": 2
                 }
-              }
+              },
+              "setup_script_path": "setup.sh"
             }
           }
         },

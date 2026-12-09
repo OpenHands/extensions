@@ -30,3 +30,6 @@ uv.lock
 
 # npm pack artifacts (also keeps stray tarballs out of the published package)
 *.tgz
+
+# Retain the reproducible environment for executable Automation bundles.
+!skills/github/scripts/automation-runtime/uv.lock
