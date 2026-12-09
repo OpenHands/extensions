@@ -36,3 +36,9 @@ def test_kanban_catalog_preserves_installation_identity():
     assert manifest["contributes"]["pages"][0]["id"] == "board"
     assert (source / manifest["entrypoint"]).is_file()
     assert (source / "LICENSE").is_file()
+
+
+def test_godot_player():
+    subprocess.run(
+        ["node", "--test", "apps/godot-player/tests/player.test.mjs"], cwd=ROOT, check=True
+    )
