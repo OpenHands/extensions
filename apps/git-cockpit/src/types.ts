@@ -63,7 +63,7 @@ export interface ChangedFile {
   originalPath?: string;
   index: string;
   worktree: string;
-  kind: "tracked" | "renamed" | "untracked";
+  kind: "tracked" | "renamed" | "untracked" | "conflicted";
 }
 
 export interface BranchInfo {

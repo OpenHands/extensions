@@ -40,9 +40,9 @@ export const STATUS_COMMAND = "GIT_OPTIONAL_LOCKS=0 git status --porcelain=v2 --
 export const BRANCHES_COMMAND = "git for-each-ref --sort=-committerdate --count=100 --format='R%00%(refname:short)%00%(objectname)%00%(HEAD)%00%(committerdate:iso-strict)%00' refs/heads refs/remotes";
 export const LOG_COMMAND = "git log -n 30 --format='C%x00%H%x00%P%x00%an%x00%ae%x00%aI%x00%s%x00'";
 export const DIFF_SUMMARY_COMMAND = String.raw`printf 'GIT_COCKPIT_UNSTAGED\0'
-git diff --no-ext-diff --no-color --numstat -z -- .
+git diff --no-ext-diff --no-color --no-relative --numstat -z --
 printf 'GIT_COCKPIT_STAGED\0'
-git diff --cached --no-ext-diff --no-color --numstat -z -- .`;
+git diff --cached --no-ext-diff --no-color --no-relative --numstat -z --`;
 
 export const INSTALL_COMMANDS: Record<InstallerKind, string> = {
   brew: "brew install git",
@@ -239,6 +239,10 @@ export function parseStatus(output: string): RepositoryStatus {
       if (isValidRepoPath(path) && isValidRepoPath(originalPath)) {
         status.files.push({ ...changedFile(path, parts[1], "renamed"), originalPath });
       }
+    } else if (record.startsWith("u ")) {
+      const parts = record.split(" ");
+      const path = parts.slice(10).join(" ");
+      if (isValidRepoPath(path)) status.files.push(changedFile(path, parts[1], "conflicted"));
     } else if (record.startsWith("? ")) {
       const path = record.slice(2);
       if (isValidRepoPath(path)) status.files.push(changedFile(path, "??", "untracked"));
@@ -351,9 +355,9 @@ else
 fi
 {
   printf '%s\n' '--- Unstaged changes ---'
-  git diff --no-ext-diff --no-color --unified=3 -- "$file_path"
+  git diff --no-ext-diff --no-color --unified=3 --no-relative -- ":(top,literal)$file_path"
   printf '%s\n' '--- Staged changes ---'
-  git diff --cached --no-ext-diff --no-color --unified=3 -- "$file_path"
+  git diff --cached --no-ext-diff --no-color --unified=3 --no-relative -- ":(top,literal)$file_path"
 } | head -c 180000`;
 }
 

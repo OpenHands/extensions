@@ -148,7 +148,7 @@ describe("controlled read-only Git requests", () => {
     const diffCommand = fileDiffCommand(trickyPath);
     expect(diffCommand).not.toContain(trickyPath);
     expect(diffCommand).toContain(btoa(trickyPath));
-    expect(diffCommand).toContain('git diff --no-ext-diff --no-color --unified=3 -- "$file_path"');
+    expect(diffCommand).toContain('git diff --no-ext-diff --no-color --unified=3 --no-relative -- ":(top,literal)$file_path"');
     expect(() => fileDiffCommand("../escape")).toThrow("path");
     expect(() => commitDetailCommand("main")).toThrow("commit ID");
     expect(commitDetailCommand(HASH)).toContain(HASH);

@@ -8055,9 +8055,9 @@ else
 fi
 version64=$(printf '%s' "$git_version" | base64 | tr -d '\n')
 printf 'GIT_COCKPIT_PROBE\t%s\t%s\t%s\t%s\t%s\n' "$git_status" "$worktree_status" "$installer" "$install_supported" "$version64"`, m = "GIT_OPTIONAL_LOCKS=0 git status --porcelain=v2 --branch -z --untracked-files=all", h = "git for-each-ref --sort=-committerdate --count=100 --format='R%00%(refname:short)%00%(objectname)%00%(HEAD)%00%(committerdate:iso-strict)%00' refs/heads refs/remotes", g = "git log -n 30 --format='C%x00%H%x00%P%x00%an%x00%ae%x00%aI%x00%s%x00'", _ = String.raw`printf 'GIT_COCKPIT_UNSTAGED\0'
-git diff --no-ext-diff --no-color --numstat -z -- .
+git diff --no-ext-diff --no-color --no-relative --numstat -z --
 printf 'GIT_COCKPIT_STAGED\0'
-git diff --cached --no-ext-diff --no-color --numstat -z -- .`, v = {
+git diff --cached --no-ext-diff --no-color --no-relative --numstat -z --`, v = {
 	brew: "brew install git",
 	apt: String.raw`if [ "$(id -u)" -eq 0 ]; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git; else sudo -n apt-get update && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y git; fi`,
 	dnf: String.raw`if [ "$(id -u)" -eq 0 ]; then dnf install -y git; else sudo -n dnf install -y git; fi`,
@@ -8180,6 +8180,9 @@ function ce(e) {
 					...le(a, i[1], "renamed"),
 					originalPath: o
 				});
+			} else if (r.startsWith("u ")) {
+				let e = r.split(" "), n = e.slice(10).join(" ");
+				te(n) && t.files.push(le(n, e[1], "conflicted"));
 			} else if (r.startsWith("? ")) {
 				let e = r.slice(2);
 				te(e) && t.files.push(le(e, "??", "untracked"));
@@ -8281,9 +8284,9 @@ else
 fi
 {
   printf '%s\n' '--- Unstaged changes ---'
-  git diff --no-ext-diff --no-color --unified=3 -- "$file_path"
+  git diff --no-ext-diff --no-color --unified=3 --no-relative -- ":(top,literal)$file_path"
   printf '%s\n' '--- Staged changes ---'
-  git diff --cached --no-ext-diff --no-color --unified=3 -- "$file_path"
+  git diff --cached --no-ext-diff --no-color --unified=3 --no-relative -- ":(top,literal)$file_path"
 } | head -c 180000`;
 }
 async function me(e, t, n, r) {
@@ -8411,7 +8414,7 @@ function A(e) {
 	}).format(t);
 }
 function Oe(e) {
-	if (e.kind === "untracked") return "untracked";
+	if (e.kind === "untracked" || e.kind === "conflicted") return e.kind;
 	let t = [];
 	return e.index !== "." && t.push(`index ${e.index}`), e.worktree !== "." && t.push(`worktree ${e.worktree}`), t.join(" · ") || "clean";
 }

@@ -87,7 +87,7 @@ function formatDate(value: string): string {
 }
 
 function statusLabel(file: ChangedFile): string {
-  if (file.kind === "untracked") return "untracked";
+  if (file.kind === "untracked" || file.kind === "conflicted") return file.kind;
   const labels: string[] = [];
   if (file.index !== ".") labels.push(`index ${file.index}`);
   if (file.worktree !== ".") labels.push(`worktree ${file.worktree}`);

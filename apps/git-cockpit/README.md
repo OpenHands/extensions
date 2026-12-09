@@ -23,7 +23,7 @@ The App enforces these boundaries:
 1. Workspace candidates come only from `GET /api/workspaces` and `GET /api/file/search_subdirs` on the active Agent Server.
 2. A workspace must be an absolute, control-character-free path without `.` or `..` traversal. It is passed in the structured `cwd` request field and is never interpolated into shell text.
 3. Repository overview requests use exact command constants. `git status` sets `GIT_OPTIONAL_LOCKS=0` to suppress optional index refresh locks. Branch and history results are bounded to 100 refs and 30 commits.
-4. An individual diff can be requested only for a strictly validated relative path already returned by status. The path is UTF-8/base64 encoded in the browser, checked against the base64 alphabet, decoded into a quoted shell variable, and passed after Git's `--` separator. The raw path never appears in command text. Output is capped at 180 KB.
+4. An individual diff can be requested only for a strictly validated relative path already returned by status. The path is UTF-8/base64 encoded in the browser, checked against the base64 alphabet, decoded into a quoted shell variable, and passed as a literal repository-root pathspec after Git's `--` separator. The raw path never appears in command text. Output is capped at 180 KB.
 5. Commit detail accepts only a full 40-character lowercase hexadecimal object ID already present in the bounded log. Output is capped at 180 KB.
 6. Non-zero Agent Server command responses and stderr become visible error states. Route changes, unmounting, or disabling the App abort the browser-side operation and prevent stale results from rendering.
 
@@ -34,7 +34,7 @@ The active fixed repository command set is:
 - `git for-each-ref --sort=-committerdate --count=100 ... refs/heads refs/remotes`;
 - `git log -n 30 ...`;
 - staged and unstaged `git diff --numstat`;
-- staged and unstaged `git diff --unified=3 -- "$file_path"`; and
+- staged and unstaged `git diff --unified=3 --no-relative -- ":(top,literal)$file_path"`; and
 - `git show --format=fuller --stat --summary --no-renames --max-count=1 <validated-hash> --`.
 
 There is no common CLI abstraction or shared runtime. All code and policy are owned by `git-cockpit/`.
