@@ -8,9 +8,8 @@ from urllib.error import HTTPError
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
-from openhands.sdk.conversation.state import ConversationExecutionStatus
-
 from github_automation_helpers import worker
+from openhands.sdk.conversation.state import ConversationExecutionStatus
 
 
 def _reviews(
@@ -63,8 +62,10 @@ def _reviewer(tmp_path, monkeypatch):
 
 def _checks(*runs, sha="head-2"):
     """Check runs as the API reports them: name, status, and conclusion."""
-    return [{"name": name, "status": status, "conclusion": conclusion, "head_sha": sha}
-            for name, status, conclusion in runs]
+    return [
+        {"name": name, "status": status, "conclusion": conclusion, "head_sha": sha}
+        for name, status, conclusion in runs
+    ]
 
 
 def _run(
@@ -347,7 +348,9 @@ def test_reviewer_ignores_request_for_another_reviewer(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("missing_issue", [False, True])
-def test_reviewer_event_hands_positive_review_to_maintainer(tmp_path, monkeypatch, missing_issue):
+def test_reviewer_event_hands_positive_review_to_maintainer(
+    tmp_path, monkeypatch, missing_issue
+):
     module, run = _reviewer(tmp_path, monkeypatch)
     _event(monkeypatch, action="submitted")
     run.config["maintainers"] = "neubig, VascoSch92"
@@ -397,7 +400,9 @@ def test_reviewer_delayed_submitted_event_completes_prior_request(
         "created_at": "2026-01-03T00:00:00Z",
         "requested_reviewer": {"login": "all-hands-bot"},
     }
-    run.gh = Mock(side_effect=[{"id": 99}, pr, {"labels": [{"name": "priority:medium"}]}, pr])
+    run.gh = Mock(
+        side_effect=[{"id": 99}, pr, {"labels": [{"name": "priority:medium"}]}, pr]
+    )
     run.gh_pages = lambda path: (
         [request]
         if path.endswith("/events")
@@ -422,7 +427,9 @@ def test_reviewer_submitted_event_completes_without_request_event(
     _event(monkeypatch, action="submitted", review_id=555)
     run.config["maintainers"] = "neubig"
     pr = {"number": 2, "head": {"sha": "head-2"}, "labels": []}
-    run.gh = Mock(side_effect=[{"id": 99}, pr, {"labels": [{"name": "priority:medium"}]}, pr])
+    run.gh = Mock(
+        side_effect=[{"id": 99}, pr, {"labels": [{"name": "priority:medium"}]}, pr]
+    )
     run.gh_pages = lambda path: (
         [] if path.endswith("/events") else _reviews(review_id=555)
     )
@@ -461,7 +468,6 @@ def test_reviewer_submitted_event_matches_only_the_reported_review(
 
     handoff.assert_not_called()
     run.dispatcher.deliver.assert_not_called()
-
 
 
 def test_reviewer_delayed_submitted_approval_yields_to_a_newer_verdict(
@@ -511,6 +517,7 @@ def test_reviewer_submitted_event_ignores_a_dismissed_review(tmp_path, monkeypat
 
     handoff.assert_not_called()
     run.dispatcher.deliver.assert_not_called()
+
 
 def test_reviewer_delayed_submitted_event_without_roster_is_a_noop(
     tmp_path, monkeypatch
@@ -721,9 +728,7 @@ def test_reviewer_does_not_re_review_a_head_after_a_repeat_request(
     # comment after it: the repeat request starts nothing. The review predates
     # this request (the #698 ordering), so `_finish_completed_review` alone would
     # not recognize it as this request's result and the old code dispatched again.
-    reviewed = _reviews(
-        sha="head-2", submitted_at="2026-01-02T00:00:00Z"
-    )
+    reviewed = _reviews(sha="head-2", submitted_at="2026-01-02T00:00:00Z")
     later_request = {**_review_request_event(43), "created_at": "2026-01-03T00:00:00Z"}
 
     def pages(path):
@@ -743,9 +748,7 @@ def test_reviewer_does_not_re_review_a_head_after_a_repeat_request(
     assert submitted.call_count == 1
 
 
-def test_reviewer_rereviews_a_head_after_a_dismissed_review(
-    tmp_path, monkeypatch
-):
+def test_reviewer_rereviews_a_head_after_a_dismissed_review(tmp_path, monkeypatch):
     """A dismissed review does not stand: the head is reviewable again.
 
     GitHub keeps a dismissed review in /pulls/{n}/reviews with its commit_id and
@@ -807,9 +810,7 @@ def test_reviewer_clears_the_label_when_the_review_predates_the_trigger(
 
     run.dispatcher.deliver.assert_not_called()
     deleted = [
-        call.args[1]
-        for call in run.gh.call_args_list
-        if call.args[0] == "DELETE"
+        call.args[1] for call in run.gh.call_args_list if call.args[0] == "DELETE"
     ]
     assert "/issues/2/labels/openhands-review" in deleted
 
@@ -853,9 +854,11 @@ def test_reviewer_ignores_a_draft_unlabeled_unrequested_pr(tmp_path, monkeypatch
 
 
 def test_reviewer_continues_after_one_submission_fails_then_reports_run_failure(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, capsys
 ):
     module, run = _reviewer(tmp_path, monkeypatch)
+    secret = "ghp_abcdefghijklmnopqrstuvwxyz1234567890"
+    run.token = secret
     prs = [
         {
             "number": number,
@@ -871,18 +874,75 @@ def test_reviewer_continues_after_one_submission_fails_then_reports_run_failure(
         "_latest_trigger_label_event",
         lambda *args: {"id": 7, "created_at": "now"},
     )
+    original_error = RuntimeError(
+        f"temporary failure: Authorization: Bearer {secret}; GITHUB_TOKEN={secret}"
+    )
     submit = Mock(
         side_effect=[
-            RuntimeError("temporary failure"),
+            original_error,
             {"disposition": "created", "conversation_id": "conversation"},
         ]
     )
     run.dispatcher.deliver = submit
 
-    with pytest.raises(RuntimeError, match="Reviewer scan failed for PRs: #1"):
+    with pytest.raises(
+        RuntimeError, match="#1 \\(owner/repo, RuntimeError: temporary failure"
+    ) as error:
         run.run()
 
     assert submit.call_count == 2
+    assert str(error.value.__cause__) == (
+        "RuntimeError: temporary failure: Authorization: [REDACTED]; "
+        "GITHUB_TOKEN=[REDACTED]"
+    )
+    assert "Authorization" in str(error.value)
+    assert "[REDACTED]" in str(error.value)
+    assert secret not in str(error.value)
+    output = capsys.readouterr().err
+    assert "owner/repo" in output
+    assert "temporary failure" in output
+    assert secret not in output
+
+
+def test_reviewer_aggregates_multiple_failures_and_continues(
+    tmp_path, monkeypatch, capsys
+):
+    module, run = _reviewer(tmp_path, monkeypatch)
+    prs = [
+        {
+            "number": number,
+            "labels": [{"name": "openhands-review"}],
+            "head": {"sha": f"head-{number}"},
+        }
+        for number in (1, 2, 3)
+    ]
+    run.gh_pages = lambda path: prs
+    run.gh = Mock(side_effect=[{"id": 99}, *prs])
+    monkeypatch.setattr(
+        module.workflow,
+        "_latest_trigger_label_event",
+        lambda *args: {"id": 7, "created_at": "now"},
+    )
+    first_error = TimeoutError("Agent Server timed out")
+    second_error = ValueError('GitHub returned api_key="secret-value"')
+    submit = Mock(
+        side_effect=[
+            first_error,
+            second_error,
+            {"disposition": "created", "conversation_id": "conversation"},
+        ]
+    )
+    run.dispatcher.deliver = submit
+
+    with pytest.raises(RuntimeError) as error:
+        run.run()
+
+    message = str(error.value)
+    assert "#1 (owner/repo, TimeoutError: Agent Server timed out)" in message
+    assert "#2 (owner/repo, ValueError: GitHub returned api_key=[REDACTED])" in message
+    assert str(error.value.__cause__) == "TimeoutError: Agent Server timed out"
+    assert submit.call_count == 3
+    assert "secret-value" not in capsys.readouterr().err
 
 
 def test_reviewer_scanner_has_no_conversation_or_runtime_code():
@@ -909,7 +969,9 @@ def test_reviewer_hands_positive_exact_head_to_maintainer(tmp_path, monkeypatch)
         "labels": [{"name": "openhands-review"}],
     }
     run.gh_pages = lambda path: [pr] if path.startswith("/pulls?") else _reviews()
-    run.gh = Mock(side_effect=[{"id": 99}, pr, {"labels": [{"name": "priority:medium"}]}, pr, {}])
+    run.gh = Mock(
+        side_effect=[{"id": 99}, pr, {"labels": [{"name": "priority:medium"}]}, pr, {}]
+    )
     handoff = Mock(return_value="VascoSch92")
     monkeypatch.setattr(module, "request_maintainer_review", handoff)
 
@@ -933,7 +995,9 @@ def test_reviewer_retries_failed_handoff_without_clearing_label(tmp_path, monkey
         "labels": [{"name": "openhands-review"}],
     }
     run.gh_pages = lambda path: [pr] if path.startswith("/pulls?") else _reviews()
-    run.gh = Mock(side_effect=[{"id": 99}, pr, {"labels": [{"name": "priority:medium"}]}])
+    run.gh = Mock(
+        side_effect=[{"id": 99}, pr, {"labels": [{"name": "priority:medium"}]}]
+    )
     monkeypatch.setattr(
         module,
         "request_maintainer_review",
@@ -957,7 +1021,16 @@ def test_reviewer_reports_permanent_handoff_error_once(tmp_path, monkeypatch):
         "labels": [{"name": "openhands-review"}],
     }
     run.gh_pages = lambda path: [pr] if path.startswith("/pulls?") else _reviews()
-    run.gh = Mock(side_effect=[{"id": 99}, pr, {"labels": [{"name": "priority:medium"}]}, {}, pr, {}])
+    run.gh = Mock(
+        side_effect=[
+            {"id": 99},
+            pr,
+            {"labels": [{"name": "priority:medium"}]},
+            {},
+            pr,
+            {},
+        ]
+    )
     monkeypatch.setattr(
         module,
         "request_maintainer_review",
@@ -1032,7 +1105,9 @@ def test_reviewer_hands_scope_stop_to_maintainer(tmp_path, monkeypatch):
         if path.startswith("/pulls?")
         else _reviews(verdict="🛑 MAINTAINER DECISION REQUIRED")
     )
-    run.gh = Mock(side_effect=[{"id": 99}, pr, {"labels": [{"name": "priority:medium"}]}, pr, {}])
+    run.gh = Mock(
+        side_effect=[{"id": 99}, pr, {"labels": [{"name": "priority:medium"}]}, pr, {}]
+    )
     handoff = Mock(return_value="VascoSch92")
     monkeypatch.setattr(module, "request_maintainer_review", handoff)
 
@@ -1070,9 +1145,7 @@ def _comment(body, login="all-hands-bot", comment_id=900):
 
 
 def _gate_pages(pr, comments):
-    return lambda path: (
-        [pr] if path.startswith("/pulls?") else comments
-    )
+    return lambda path: [pr] if path.startswith("/pulls?") else comments
 
 
 def _gate_comment_calls(run, number=2):
@@ -1273,9 +1346,7 @@ def test_reviewer_does_not_double_report_a_workflow_that_has_check_runs(
     assert _gate_comment_calls(run) == []
 
 
-def test_reviewer_waits_for_a_workflow_run_that_has_not_finished(
-    tmp_path, monkeypatch
-):
+def test_reviewer_waits_for_a_workflow_run_that_has_not_finished(tmp_path, monkeypatch):
     """A current-head workflow run still in progress makes the head wait."""
     _module, run = _reviewer(tmp_path, monkeypatch)
     pr = _labeled_pr()
@@ -1303,10 +1374,7 @@ def test_reviewer_waits_for_a_workflow_run_that_has_not_finished(
     assert "`Tests`" in body
 
 
-
-def test_reviewer_waits_on_a_fork_workflow_run_awaiting_approval(
-    tmp_path, monkeypatch
-):
+def test_reviewer_waits_on_a_fork_workflow_run_awaiting_approval(tmp_path, monkeypatch):
     """On a fork head, GitHub parks the workflow run itself at action_required
     and creates no check runs until a maintainer approves it."""
     _module, run = _reviewer(tmp_path, monkeypatch)
@@ -1335,9 +1403,8 @@ def test_reviewer_waits_on_a_fork_workflow_run_awaiting_approval(
     assert "`Tests (awaiting maintainer approval)`" in body
     assert "A maintainer needs to approve the workflow runs" in body
 
-def test_reviewer_ignores_workflow_runs_from_an_obsolete_head(
-    tmp_path, monkeypatch
-):
+
+def test_reviewer_ignores_workflow_runs_from_an_obsolete_head(tmp_path, monkeypatch):
     """A failed workflow on an earlier head must not block the push that fixed it."""
     _module, run = _reviewer(tmp_path, monkeypatch)
     pr = _labeled_pr()
@@ -1634,7 +1701,6 @@ def test_reviewer_fails_closed_on_an_unknown_conclusion(tmp_path, monkeypatch):
     assert "<!-- openhands-review-gate:blocked:head-2 -->" in body
 
 
-
 def test_reviewer_waits_on_a_run_awaiting_maintainer_approval(tmp_path, monkeypatch):
     """A fork head parked at action_required is waiting on a maintainer.
 
@@ -1663,6 +1729,7 @@ def test_reviewer_waits_on_a_run_awaiting_maintainer_approval(tmp_path, monkeypa
     assert "A maintainer needs to approve the workflow runs" in body
     assert "No action is needed" not in body
 
+
 def test_reviewer_does_not_duplicate_the_gate_comment_for_the_same_head(
     tmp_path, monkeypatch
 ):
@@ -1687,9 +1754,7 @@ def test_reviewer_rewrites_a_stale_gate_comment_body_for_the_same_head(
     """Same head, changed wording: the managed comment is rewritten, not stacked."""
     _module, run = _reviewer(tmp_path, monkeypatch)
     pr = _labeled_pr()
-    stale = _comment(
-        "old wording\n\n<!-- openhands-review-gate:blocked:head-2 -->"
-    )
+    stale = _comment("old wording\n\n<!-- openhands-review-gate:blocked:head-2 -->")
     run.gh_pages = _gate_pages(pr, [stale])
     run.gh = Mock(side_effect=[{"id": 99}, pr, {}])
     run.check_runs = lambda sha: _checks(("ci", "completed", "failure"), sha=sha)
@@ -1705,9 +1770,7 @@ def test_reviewer_rewrites_a_stale_gate_comment_body_for_the_same_head(
     assert "old wording" not in body
 
 
-def test_reviewer_updates_its_gate_comment_when_the_head_moves(
-    tmp_path, monkeypatch
-):
+def test_reviewer_updates_its_gate_comment_when_the_head_moves(tmp_path, monkeypatch):
     _module, run = _reviewer(tmp_path, monkeypatch)
     pr = _labeled_pr()
     stale = _comment("stale head\n\n<!-- openhands-review-gate:blocked:head-1 -->")
@@ -1746,9 +1809,7 @@ def test_reviewer_defers_to_an_equivalent_workflow_remediation_comment(
     assert _gate_comment_calls(run) == []
 
 
-def test_reviewer_ignores_a_marked_comment_a_pr_author_wrote(
-    tmp_path, monkeypatch
-):
+def test_reviewer_ignores_a_marked_comment_a_pr_author_wrote(tmp_path, monkeypatch):
     """A forged marker is untrusted: it neither suppresses nor gets PATCHed."""
     _module, run = _reviewer(tmp_path, monkeypatch)
     pr = _labeled_pr()
@@ -1850,7 +1911,6 @@ def test_reviewer_waiting_head_does_not_consume_a_later_green_request(
     state["runs"] = _checks(("slow-e2e", "completed", "success"), sha="head-2")
     run.run()
     assert run.dispatcher.deliver.call_count == 1
-
 
 
 def test_reviewer_ignores_a_superseded_failure_for_the_same_check(
@@ -2049,7 +2109,9 @@ def _request_pages(pr, request, comments):
 
 
 @pytest.mark.parametrize("draft", [False, True])
-def test_reviewer_scheduled_scan_reviews_an_outstanding_request(tmp_path, monkeypatch, draft):
+def test_reviewer_scheduled_scan_reviews_an_outstanding_request(
+    tmp_path, monkeypatch, draft
+):
     """A request made before CI finished is reviewed once the head is green."""
     _module, run = _reviewer(tmp_path, monkeypatch)
     pr = _requested_pr(draft=draft)
@@ -2122,15 +2184,11 @@ def test_reviewer_scheduled_scan_ignores_a_draft_requested_from_someone_else(
     run.dispatcher.deliver.assert_not_called()
 
 
-def test_reviewer_scheduled_scan_reviews_an_unrequested_green_pr(
-    tmp_path, monkeypatch
-):
+def test_reviewer_scheduled_scan_reviews_an_unrequested_green_pr(tmp_path, monkeypatch):
     """A green PR with no request and no label is still reviewed on a scan."""
     _module, run = _reviewer(tmp_path, monkeypatch)
     pr = {"number": 3, "head": {"sha": "head-3"}, "labels": [], "draft": False}
-    run.gh_pages = lambda path: (
-        [] if path.endswith("/reviews") else [pr]
-    )
+    run.gh_pages = lambda path: [] if path.endswith("/reviews") else [pr]
     run.gh = Mock(side_effect=[{"id": 99}, pr])
     run.check_runs = lambda sha: _checks(("ci", "completed", "success"), sha=sha)
     run.dispatcher.deliver.return_value = {
@@ -2168,9 +2226,7 @@ def test_reviewer_scheduled_scan_skips_a_pr_with_a_current_head_review(
     run.dispatcher.deliver.assert_not_called()
 
 
-def test_reviewer_scheduled_scan_keeps_the_label_path_unchanged(
-    tmp_path, monkeypatch
-):
+def test_reviewer_scheduled_scan_keeps_the_label_path_unchanged(tmp_path, monkeypatch):
     """A labeled PR is still driven by its label event, not by a request."""
     _module, run = _reviewer(tmp_path, monkeypatch)
     pr = _labeled_pr()
@@ -2188,9 +2244,7 @@ def test_reviewer_scheduled_scan_keeps_the_label_path_unchanged(
     assert run.dispatcher.deliver.call_args.kwargs["delivery"] == "7:head-2"
 
 
-def test_reviewer_event_body_names_the_request_retry_not_a_scan(
-    tmp_path, monkeypatch
-):
+def test_reviewer_event_body_names_the_request_retry_not_a_scan(tmp_path, monkeypatch):
     """The event-only body names the retry it actually honors.
 
     Explicit `all-hands-bot` requests bypass the CI gate, so this body is not
@@ -2249,9 +2303,7 @@ def test_reviewer_rewords_the_managed_comment_when_an_event_deployment_becomes_s
     assert "remove the outstanding" not in scheduled_body
 
 
-def test_reviewer_scheduled_scan_blocked_comment_names_the_scan(
-    tmp_path, monkeypatch
-):
+def test_reviewer_scheduled_scan_blocked_comment_names_the_scan(tmp_path, monkeypatch):
     _module, run = _reviewer(tmp_path, monkeypatch)
     pr = _requested_pr()
     run.gh_pages = _request_pages(pr, _review_request_event(), [])
@@ -2263,7 +2315,6 @@ def test_reviewer_scheduled_scan_blocked_comment_names_the_scan(
     posted = [call for call in _gate_comment_calls(run) if call.args[0] == "POST"]
     body = posted[0].args[2]["body"]
     assert "The scheduled scan then starts the review" in body
-
 
 
 # --------------------------------------------------------------------------- #
@@ -2353,6 +2404,30 @@ def _run_scan(module, reviewers):
         module.run_scan(dispatcher)
     finally:
         module.run_repositories = original
+        module.PullRequestReviewer.scan_intake = None
+
+
+def test_run_scan_reports_repository_and_drain_failures_together(tmp_path, monkeypatch):
+    module = worker("github-pr-reviewer", tmp_path, monkeypatch)
+    repository_error = RuntimeError("repository scan failed")
+    drain_error = RuntimeError("queued review failed")
+
+    def fail_scan(*args, **kwargs):
+        raise repository_error
+
+    def fail_drain(self):
+        raise drain_error
+
+    monkeypatch.setattr(module, "run_repositories", fail_scan)
+    monkeypatch.setattr(module.ReviewIntake, "drain", fail_drain)
+
+    try:
+        with pytest.raises(RuntimeError) as error:
+            module.run_scan(None)
+
+        assert str(error.value) == "repository scan failed; queued review failed"
+        assert str(error.value.__cause__) == "RuntimeError: repository scan failed"
+    finally:
         module.PullRequestReviewer.scan_intake = None
 
 
@@ -2720,6 +2795,7 @@ def test_the_rendered_config_rejects_a_misbehaving_max_new_per_run(
     with pytest.raises(SystemExit):
         module.workflow.load_config(tmp_path / "github-pr-reviewer")
 
+
 # --------------------------------------------------------------------------- #
 # Unrequested scheduled scan: an open, non-draft PR with a green current head and
 # no all-hands-bot review is reviewed without any request or trigger label.
@@ -2909,9 +2985,7 @@ def test_unrequested_scan_reconciles_a_completed_review_without_handoff(
     handoff.assert_not_called()
 
 
-def test_unrequested_scan_still_gates_a_blocked_pr_past_the_cap(
-    tmp_path, monkeypatch
-):
+def test_unrequested_scan_still_gates_a_blocked_pr_past_the_cap(tmp_path, monkeypatch):
     """An ineligible unrequested PR past the cap consumes no slot and stays silent.
 
     Two green unrequested PRs fill the cap, and a third blocked one - older than
@@ -2941,9 +3015,7 @@ def test_unrequested_scan_still_gates_a_blocked_pr_past_the_cap(
     assert [call for call in one.gh.call_args_list if call.args[0] == "POST"] == []
 
 
-def test_an_explicit_request_still_gets_its_managed_gate_comment(
-    tmp_path, monkeypatch
-):
+def test_an_explicit_request_still_gets_its_managed_gate_comment(tmp_path, monkeypatch):
     """The managed comment answers an explicit request, red or pending.
 
     Suppressing the unrequested comment must not silence the explanation for the
@@ -3050,9 +3122,7 @@ def test_scan_skips_blocked_heads_until_it_fills_the_review_quota(
     assert _examined(one) == list(range(11, 21))
 
 
-def test_unrequested_red_and_pending_prs_post_no_gate_comments(
-    tmp_path, monkeypatch
-):
+def test_unrequested_red_and_pending_prs_post_no_gate_comments(tmp_path, monkeypatch):
     """A scan over a large unrequested backlog posts no managed gate comments.
 
     This is the storm the canary exposed: every red or pending head used to get a
@@ -3063,15 +3133,9 @@ def test_unrequested_red_and_pending_prs_post_no_gate_comments(
     _wire_scan(
         one,
         [
-            _unrequested_pr(
-                5, "head-5", checks=(("ci", "completed", "failure"),)
-            ),
-            _unrequested_pr(
-                6, "head-6", checks=(("slow-e2e", "in_progress", None),)
-            ),
-            _unrequested_pr(
-                7, "head-7", checks=(("ci", "completed", "success"),)
-            ),
+            _unrequested_pr(5, "head-5", checks=(("ci", "completed", "failure"),)),
+            _unrequested_pr(6, "head-6", checks=(("slow-e2e", "in_progress", None),)),
+            _unrequested_pr(7, "head-7", checks=(("ci", "completed", "success"),)),
         ],
         101,
     )
@@ -3084,9 +3148,7 @@ def test_unrequested_red_and_pending_prs_post_no_gate_comments(
     assert one.dispatcher.seen == {"101:pr:7": "scan:owner/one:7:head-7"}
 
 
-def test_scan_reads_every_pull_request_but_starts_only_the_quota(
-    tmp_path, monkeypatch
-):
+def test_scan_reads_every_pull_request_but_starts_only_the_quota(tmp_path, monkeypatch):
     """Classification is comprehensive while launches remain bounded."""
     module, (one,) = _scan_reviewers(tmp_path, monkeypatch, ["owner/one"], max_new=5)
     _wire_scan(one, _many_unrequested(40), 101)
@@ -3116,8 +3178,10 @@ def test_a_retried_conversation_uses_a_launch_slot(tmp_path, monkeypatch):
                 "repository": "owner/repo",
                 "number": number,
                 "config": {"max_new_per_run": 1},
-                "start": lambda number=number: started.append(number)
-                or {"disposition": "retried", "conversation_id": str(number)},
+                "start": lambda number=number: (
+                    started.append(number)
+                    or {"disposition": "retried", "conversation_id": str(number)}
+                ),
             }
         )
 
@@ -3129,8 +3193,10 @@ def test_a_retried_conversation_uses_a_launch_slot(tmp_path, monkeypatch):
 @pytest.mark.parametrize("status", [404, 403, 500])
 def test_linked_issue_lookup_http_errors(tmp_path, monkeypatch, status):
     _, run = _reviewer(tmp_path, monkeypatch)
+
     def gh(method, path):
         raise HTTPError(path, status, "unavailable", {}, None)
+
     run.gh = gh
     pr = {"body": "Fixes #7"}
     if status == 404:
@@ -3142,10 +3208,12 @@ def test_linked_issue_lookup_http_errors(tmp_path, monkeypatch, status):
 
 def test_missing_link_does_not_hide_low_priority_link(tmp_path, monkeypatch):
     _, run = _reviewer(tmp_path, monkeypatch)
+
     def gh(method, path):
         if path == "/issues/7":
             raise HTTPError(path, 404, "missing", {}, None)
         return {"labels": [{"name": "priority:low"}]}
+
     run.gh = gh
     assert not run._linked_issue_allows_handoff({"body": "Fixes #7, fixes #8"})
 
@@ -3166,12 +3234,22 @@ def test_rotating_window_revisits_budget_deferred_heads(tmp_path, monkeypatch):
             n = pr["number"]
             if n in reviewed or n in blocked:
                 continue
+
             def start(n=n):
                 reviewed.add(n)
                 started.append(n)
                 return {"disposition": "created"}
-            intake.register({"priority": 1, "created_at": "", "repository": run.repository,
-                          "number": n, "config": {"max_new_per_run": 2}, "start": start})
+
+            intake.register(
+                {
+                    "priority": 1,
+                    "created_at": "",
+                    "repository": run.repository,
+                    "number": n,
+                    "config": {"max_new_per_run": 2},
+                    "start": start,
+                }
+            )
         intake.drain()
     assert visited == set(range(27))
     assert set(started) == set(range(27)) - set(range(10)) - blocked
