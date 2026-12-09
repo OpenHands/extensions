@@ -3,6 +3,24 @@
 Source: OpenHands/canvas-apps `b83068fdce5ec7f85c07b8aefa15d413982059d0`, the 14 Apps other than Kanban Manager (moved in #841). Terminal was imported and then removed again (see below), so 13 are added.
 Destination: `OpenHands/extensions`, `apps/<app>/`, registered in `apps/catalog.json`.
 
+## Review fixes verified on December 9, 2026
+
+All seven changed apps were installed through **Apps → Add app** from local copies of the reviewed files, enabled through the trust dialog, and opened at desktop and phone widths. The run used `verify-openhands`, Canvas `3f6610af`, Agent Server 1.66.0, and a disposable home. The seven apps expose eight pages. All eight rendered at both widths without app errors.
+
+| App | What the run showed |
+| --- | --- |
+| Backend SQLite Studio | Imported a 2,105,344-byte file through the file picker. In the SQL editor, a trigger with two inserts fired both statements. The result grid returned the imported blob length (2,097,152) and trigger row count (2). A separate authenticated Agent Server run imported exactly 16 MiB. [Canvas screenshot](flows/review-sqlite-trigger.png) |
+| Conversation Search | Built the native sidecar from its bundled sources. Searching before indexing displayed the native error. After indexing, a search for `deploy` preserved the original ampersand and literal markup. Deleting the app data removed the built runtime and Go cache. [Canvas screenshot](flows/review-native-search.png) |
+| Git Cockpit | Opened a nested workspace during a real merge conflict. The app showed the conflicted file as `UU` and displayed the staged patch and line counts for a file at the repository root. |
+| WASM Repo Lens | The rebuilt worker mapped seven files and eight history entries, counted two references to `serde`, and displayed both grouped Go imports. A separate shell regression ran the shipped snapshot through `dash` with a filename containing a newline. |
+| Conversation Trace | Opened a synthetic conversation from the ledger and saw its latest message. Against the 1.66.0 event-search route with 6,000 persisted messages, the mounted app showed events 1000–5999. One poll after appending a message advanced the window to 1001–6000. |
+| Usage Insights | Refreshed the two synthetic conversations in Canvas. Both showed zero billed usage. Against the real event-search route, the mounted app advanced through 6,001 events across its 2,000-event fetch cap and resumed at the final page. The three-conversation regression reduced idle event-page requests from 45 to 3 and covered overlapping ticks. |
+| Personal Profile | Saved the public GitHub username `octocat` and saw its profile. On automatic refresh, the browser recorded local conversation requests and zero additional requests to the GitHub API. |
+
+The browser fixtures used synthetic data. The verification harness keeps its Agent Server state outside the default SDK conversation-store paths, so the two synthetic conversations were copied into the disposable home's supported store for the search test.
+
+The full repository suite passed (1,678 passed, 33 skipped, six subtests). All 16 catalog manifests validated. npm package dry runs found no Terminal or installed dependencies in the root package and no tests, lockfiles, dependencies, or dist output in any of the 13 migrated app packages.
+
 ## What changed beyond the import
 
 The first commit imports each App unchanged, with the source repository's MIT license. Every later change is in its own commit:
