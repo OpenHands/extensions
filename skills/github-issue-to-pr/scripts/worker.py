@@ -1,6 +1,7 @@
 """Select ready GitHub work and delegate each subject to a sandboxed agent."""
 
 import json
+import os
 import re
 
 import main as workflow
@@ -49,6 +50,8 @@ class IssueToPR(GitHubRepository):
             workspace_instructions=self._workspace_instructions(branch, revision),
             github_token_secret=self.token_name,
         )
+        if odd_guidance := os.environ.get("AUTOMATION_ODD_GUIDANCE", "").strip():
+            prompt += "\n\n## OpenHands Development Discipline (ODD)\n\n" + odd_guidance
         if revision:
             prompt = (
                 f"Revise existing PR #{revision['number']} at exact head "

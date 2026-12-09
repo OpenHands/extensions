@@ -6,6 +6,7 @@ from github_automation_helpers import worker
 
 
 def _developer(tmp_path, monkeypatch):
+    monkeypatch.delenv("AUTOMATION_ODD_GUIDANCE", raising=False)
     module = worker("github-issue-to-pr", tmp_path, monkeypatch)
     run = object.__new__(module.IssueToPR)
     run.config = {
@@ -19,6 +20,48 @@ def _developer(tmp_path, monkeypatch):
     run.dependencies_complete = lambda issue: True
     run.statuses = lambda sha: {}
     return module, run
+
+
+def test_developer_includes_canonical_odd_in_the_agent_prompt(tmp_path, monkeypatch):
+    _module, run = _developer(tmp_path, monkeypatch)
+    monkeypatch.setenv(
+        "AUTOMATION_ODD_GUIDANCE",
+        "Use judgment. Keep the change proportional to the task.",
+    )
+
+    prompt = run._prompt(
+        {"number": 29, "title": "Fix overlap limit"},
+        "openhands/issue-29",
+        "main",
+        "base-sha",
+    )
+    revision_prompt = run._prompt(
+        {"number": 29, "title": "Fix overlap limit"},
+        "openhands/issue-29",
+        "main",
+        "base-sha",
+        revision={"number": 30, "head": {"sha": "review-head"}},
+    )
+
+    for delivered_prompt in (prompt, revision_prompt):
+        assert "## OpenHands Development Discipline (ODD)" in delivered_prompt
+        assert "Keep the change proportional to the task." in delivered_prompt
+        assert "Read the repository's AGENTS.md" in delivered_prompt
+        assert "Invoke relevant available skills" in delivered_prompt
+
+
+def test_developer_prompt_works_without_optional_odd_environment(tmp_path, monkeypatch):
+    _module, run = _developer(tmp_path, monkeypatch)
+
+    prompt = run._prompt(
+        {"number": 29, "title": "Fix overlap limit"},
+        "openhands/issue-29",
+        "main",
+        "base-sha",
+    )
+
+    assert "## OpenHands Development Discipline (ODD)" not in prompt
+    assert "Implement the GitHub issue below." in prompt
 
 
 def test_developer_fans_out_ready_issues_by_priority(tmp_path, monkeypatch):

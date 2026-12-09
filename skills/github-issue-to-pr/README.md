@@ -82,3 +82,18 @@ To ask for another attempt later, remove and re-apply the label.
 - [SKILL.md](SKILL.md) - Full setup workflow reference
 - [references/state-schema.md](references/state-schema.md) - State document and
   task lifecycle
+
+## Catalog worker guidance
+
+The catalog worker (`scripts/worker.py`) asks Developer to read repository and
+scoped `AGENTS.md` instructions and invoke relevant available Skills. If the
+trusted runtime supplies non-empty `AUTOMATION_ODD_GUIDANCE`, it appends that
+guidance to both initial implementation and PR revision prompts. When absent,
+no ODD section is added. This requests Skill use; it does not attach Skills
+through per-conversation SDK launch additions.
+
+This prompt behavior is recovered from checkpoint
+`54b2e3ff0ac570b63012f411746728855a2e9f68` (parent
+`6e2837f642bd0e3655e95c548e5ae2170444bb10`). The existing shared dispatcher,
+workspace behavior and dependency setup are retained. No historical Reviewer or
+Feedback Bridge changes are imported by this recovery.
