@@ -157,7 +157,7 @@ export function createBoardPicker({ store, boardId, openBoard, onArchived }) {
         },
       }, el("span", { text: current ? title : board.title })));
     }), ...skipped.map((board) => note(
-      `Not copied from the Agent Server: “${board.title}”. ${board.reason} Its files stay in ~/.openhands/apps/whiteboard/boards/${board.id}.`,
+      `Not copied from the Agent Server: “${board.title}”. ${board.reason} Its files stay in the Agent Server's .openhands/apps/whiteboard/boards/${board.id} folder.`,
     )));
   };
 

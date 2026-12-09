@@ -257,19 +257,23 @@ describe("BoardStore on host.storage", () => {
     assert.deepEqual(Object.keys((await reopened.load("default")).files).sort(), ["b", "c"]);
   });
 
-  it("rewrites an image another tab deleted when this tab still shows it", async () => {
+  it("deletes image keys another tab's save left unused once the board is opened", async () => {
     const { host, read } = cloudHost();
     const a = new BoardStore(host);
     const b = new BoardStore(host);
     await a.save("default", JSON.stringify(sceneWith({ x: image("x") })));
+    await a.load("default");
     await b.load("default");
-    // Tab A removes the image; its save deletes the key.
-    await a.save("default", JSON.stringify(sceneWith()));
-    assert.equal(read("boards/default/files/x"), undefined);
-    // Tab B, still showing the image, saves an edit later.
-    await b.save("default", JSON.stringify(sceneWith({ x: image("x") }, [{ id: "r", type: "rectangle", version: 2 }])));
+    // Tab B adds an image; tab A, which never saw it, then saves over B's scene.
+    await b.save("default", JSON.stringify(sceneWith({ x: image("x"), y: image("y") })));
+    await a.save("default", JSON.stringify(sceneWith({ x: image("x") }, [{ id: "r", type: "rectangle", version: 2 }])));
+    assert.deepEqual(read("boards/default/files/y"), image("y"), "no scene names y now");
+    // The next tab to open the board deletes the key at its first save.
+    const c = new BoardStore(host);
+    await c.load("default");
+    await c.save("default", JSON.stringify(sceneWith({ x: image("x") }, [{ id: "r", type: "rectangle", version: 3 }])));
+    assert.equal(read("boards/default/files/y"), undefined);
     assert.deepEqual(read("boards/default/files/x"), image("x"));
-    assert.deepEqual(Object.keys((await new BoardStore(host).load("default")).files), ["x"]);
   });
 
   it("shows an image whose key is missing as missing instead of failing the board", async () => {
@@ -445,6 +449,69 @@ describe("copying Agent Server boards into host.storage", () => {
     assert.equal(read("boards/photos/scene"), undefined);
     assert.equal(read("boards/photos/files/big"), undefined);
     assert.deepEqual(await new BoardStore(host).notImported(), skipped);
+  });
+
+  it("does not let a second tab's copy overwrite a board the first tab edited", async () => {
+    const server = fakeServer(legacyFiles());
+    const fake = fakeStorage();
+    const tab = (request) => new BoardStore({
+      agentServer: { request }, backend: { id: "local", kind: "local", orgId: null }, storage: fake.storage,
+    });
+    // Tab B's copy stalls on its first read of a board file.
+    let release;
+    const stalled = new Promise((resolve) => { release = resolve; });
+    let reached;
+    const atStall = new Promise((resolve) => { reached = resolve; });
+    const b = tab(async (req) => {
+      if (req.path.startsWith("/api/file/download")) {
+        reached();
+        await stalled;
+      }
+      return server.host.agentServer.request(req);
+    });
+    const copyB = b.list();
+    await atStall;
+    // Tab A copies everything, records the copy, and the user edits a board.
+    const a = tab(server.host.agentServer.request);
+    assert.deepEqual((await a.list()).map((board) => board.title), ["Notes", "Bare board"]);
+    const edited = sceneWith({}, [{ id: "r", type: "rectangle", version: 7 }]);
+    await a.save("notes", JSON.stringify(edited));
+    await a.save("bare-board", JSON.stringify(edited));
+    release();
+    assert.deepEqual((await copyB).map((board) => board.title), ["Notes", "Bare board"]);
+    assert.deepEqual(await new BoardStore({ ...server.host, backend: { kind: "local" }, storage: fake.storage }).load("notes"), edited);
+    assert.deepEqual(fake.read("boards/bare-board/scene").elements, edited.elements);
+    assert.equal(sets(fake.calls).filter((key) => key === "legacy-import").length, 1);
+  });
+
+  it("skips a board it cannot address or read and copies the rest", async () => {
+    // Its meta and scene keys and the key of image "p" fit in 256 characters;
+    // the key of image "pic" does not.
+    const long = `a${"-b".repeat(120)}`;
+    const files = {
+      ...legacyFiles(),
+      [`${ROOT}/${long}/board.excalidraw`]: JSON.stringify(sceneWith({ p: image("p"), pic: image("pic") })),
+      [`${ROOT}/locked/meta.json`]: JSON.stringify({ title: "Locked" }),
+      [`${ROOT}/locked/board.excalidraw`]: JSON.stringify(sceneWith()),
+    };
+    const { host, read } = localHost(files);
+    const request = host.agentServer.request;
+    host.agentServer.request = async (req) => {
+      if (req.path.includes("locked%2Fboard.excalidraw")) {
+        const err = new Error("Forbidden");
+        err.status = 403;
+        throw err;
+      }
+      return request(req);
+    };
+    const store = new BoardStore(host);
+    assert.deepEqual((await store.list()).map((b) => b.title), ["Notes", "Bare board"]);
+    const skipped = await store.notImported();
+    assert.deepEqual(skipped.map((b) => [b.id, b.title]).sort(), [[long, titleFromId(long)], ["locked", "Locked"]]);
+    assert.match(skipped.find((b) => b.id === long).reason, /too long for an App storage key/);
+    assert.match(skipped.find((b) => b.id === "locked").reason, /refused to read its files \(HTTP 403\)/);
+    assert.ok(read("legacy-import"), "the copy is recorded");
+    assert.deepEqual(read(`boards/${long}/files/p`), undefined, "nothing of a skipped board is written");
   });
 
   it("records an empty copy when the Agent Server has no boards", async () => {

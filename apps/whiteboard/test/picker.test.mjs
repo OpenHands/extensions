@@ -118,7 +118,7 @@ describe("board picker", () => {
     await settle();
     assert.deepEqual($$(".whiteboard-picker__item").map((item) => item.textContent), ["Default"]);
     assert.match($$(".whiteboard-picker__list .whiteboard-picker__note").at(-1).textContent,
-      /Not copied from the Agent Server: “Photos”\. An image on this board is 1\.5 MiB.*~\/\.openhands\/apps\/whiteboard\/boards\/photos\./);
+      /Not copied from the Agent Server: “Photos”\. An image on this board is 1\.5 MiB.*Agent Server's \.openhands\/apps\/whiteboard\/boards\/photos folder\./);
     picker.dispose();
   });
 

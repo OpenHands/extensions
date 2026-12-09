@@ -13,9 +13,9 @@
 
    A value holds at most 1 MiB of JSON, so each image has its own key and is
    written once; a drawing or an image over that limit is refused with an
-   error instead of being cut down. Cloud keeps at most 1000 keys per user and
-   App: a board takes two keys plus one per image it shows, and the key of an
-   image removed from a board is deleted by the next save.
+   error instead of being cut down. Cloud keeps at most 1000 keys and 25 MiB
+   per user and App: a board takes two keys plus one per image it shows, and
+   the key of an image removed from a board is deleted by the next save.
 
    On a Canvas without App storage, boards stay files on the owning Agent
    Server, each a directory below
@@ -36,16 +36,15 @@
    a board without deleting anything. The App never reads Canvas credentials. */
 
 const STORE_SUBPATH = ".openhands/apps/whiteboard/boards";
-const STORAGE = { scope: "user" };
 const IMPORT_KEY = "legacy-import";
-export const MAX_VALUE_BYTES = 1024 * 1024;
+const MAX_VALUE_BYTES = 1024 * 1024;
 export const BOARD_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // Excalidraw names images by a SHA-1 hex digest or a 40-character nanoid.
 const FILE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 export const MAX_TITLE_LENGTH = 80;
 
 /** A board's content cannot be stored as it is; retrying will not help. */
-export class BoardContentError extends Error {}
+class BoardContentError extends Error {}
 
 export function isNotFound(err) {
   const status = err?.status ?? err?.response?.status;
@@ -106,7 +105,7 @@ function checkSize(value, describe) {
 
 /* Boards as files on the Agent Server (Canvas without App storage), and the
    source of the one-time copy into App storage on local backends. */
-export class FileBoards {
+class FileBoards {
   constructor(host) {
     this.host = host;
     this.rootPromise = null;
@@ -215,14 +214,23 @@ export class FileBoards {
 
 const boardKey = (id, name) => {
   checkBoardId(id);
-  return `boards/${id}/${name}`;
+  const key = `boards/${id}/${name}`;
+  // Canvas refuses keys over 256 characters; only a board from disk can be that long.
+  if (key.length > 256) throw new BoardContentError("Its id is too long for an App storage key.");
+  return key;
 };
 const fileKey = (id, fileId) => boardKey(id, `files/${fileId}`);
 const BOARD_KEY = /^boards\/([^/]+)\/(?:meta|scene)$/;
 
+/** The status of an Agent Server refusal that retrying will not change, else null. */
+function refusedStatus(err) {
+  const status = err?.status ?? err?.response?.status;
+  return status >= 400 && status < 500 && ![401, 408, 429].includes(status) ? status : null;
+}
+
 /* Boards in Canvas App storage. `legacy` (FileBoards on a local backend, else
    null) is copied in once before the first read or write. */
-export class StorageBoards {
+class StorageBoards {
   constructor(storage, legacy) {
     this.storage = storage;
     this.legacy = legacy;
@@ -241,88 +249,98 @@ export class StorageBoards {
     return this.importing;
   }
 
+  /** Whether the copy has been recorded, by this tab or another. */
+  async imported() {
+    const done = await this.storage.get(IMPORT_KEY);
+    if (done) this.skipped = Array.isArray(done.skipped) ? done.skipped : [];
+    return Boolean(done);
+  }
+
   /* Copies every board on disk that storage does not hold yet, then records
-     the copy so it never runs again. A board whose content cannot be stored
-     is listed in `skipped` (its files stay on disk); any other failure aborts
-     the copy, which the next attempt resumes. */
+     the copy so it never runs again. A board that cannot be stored, or whose
+     files the Agent Server refuses to read, is listed in `skipped` (its files
+     stay on disk); any other failure aborts the copy, which the next attempt
+     resumes. Another tab may be copying too: once it has recorded the copy,
+     its boards may have been edited, so this copy stops before the next
+     board instead of overwriting them. */
   async importLegacy() {
-    const done = await this.storage.get(IMPORT_KEY, STORAGE);
-    if (done) {
-      this.skipped = Array.isArray(done.skipped) ? done.skipped : [];
-      return;
-    }
+    if (await this.imported()) return;
     // Meta is written last, so a board without it was cut short: copy it again.
-    const present = await this.storage.list("boards/", STORAGE);
+    const present = await this.storage.list("boards/");
     const skipped = [];
     for (const id of await this.legacy.ids()) {
-      if (present.includes(boardKey(id, "meta"))) continue;
-      let meta = null;
+      let title = titleFromId(id);
       try {
-        meta = await this.legacy.getMeta(id);
-      } catch (err) {
-        if (!(err instanceof SyntaxError)) throw err;
-      }
-      const { id: _, ...stored } = normalizeMeta(id, meta);
-      if (!stored.archived) delete stored.archived;
-      try {
+        if (present.includes(boardKey(id, "meta"))) continue;
+        let meta = null;
         let scene;
         try {
+          try {
+            meta = await this.legacy.getMeta(id);
+          } catch (err) {
+            if (!(err instanceof SyntaxError)) throw err;
+          }
           scene = await this.legacy.getScene(id);
         } catch (err) {
           if (err instanceof SyntaxError) throw new BoardContentError(`Board ${id} is not an Excalidraw document.`);
+          const status = refusedStatus(err);
+          if (status) throw new BoardContentError(`The Agent Server refused to read its files (HTTP ${status}).`);
           throw err;
         }
+        const { id: _, ...stored } = normalizeMeta(id, meta);
+        title = stored.title;
+        if (!stored.archived) delete stored.archived;
+        if (await this.imported()) return;
         if (scene !== null) {
           checkScene(id, scene);
           await this.writeScene(id, scene);
         }
-        await this.storage.set(boardKey(id, "meta"), stored, STORAGE);
+        await this.storage.set(boardKey(id, "meta"), stored);
       } catch (err) {
         if (!(err instanceof BoardContentError)) throw err;
-        skipped.push({ id, title: stored.title, reason: err.message });
+        skipped.push({ id, title, reason: err.message });
       }
     }
-    await this.storage.set(IMPORT_KEY, { importedAt: new Date().toISOString(), skipped }, STORAGE);
+    await this.storage.set(IMPORT_KEY, { importedAt: new Date().toISOString(), skipped });
     this.skipped = skipped;
   }
 
-  async boardIds() {
+  async ids() {
+    await this.ready();
     const ids = new Set();
-    for (const key of await this.storage.list("boards/", STORAGE)) {
+    for (const key of await this.storage.list("boards/")) {
       const id = BOARD_KEY.exec(key)?.[1];
       if (BOARD_ID.test(id ?? "")) ids.add(id);
     }
     return [...ids];
   }
 
-  async ids() {
-    await this.ready();
-    return this.boardIds();
-  }
-
   async getMeta(id) {
     await this.ready();
-    return this.storage.get(boardKey(id, "meta"), STORAGE);
+    return this.storage.get(boardKey(id, "meta"));
   }
 
   async putMeta(id, meta) {
     await this.ready();
-    await this.storage.set(boardKey(id, "meta"), meta, STORAGE);
+    await this.storage.set(boardKey(id, "meta"), meta);
   }
 
   async getScene(id) {
     await this.ready();
-    const stored = await this.storage.get(boardKey(id, "scene"), STORAGE);
+    const prefix = fileKey(id, "");
+    const [stored, keys] = await Promise.all([this.storage.get(boardKey(id, "scene")), this.storage.list(prefix)]);
+    // Every image key of the board, also those another tab's save left
+    // behind, so the next save deletes the keys its scene does not name.
+    this.storedFiles.set(id, new Set(keys.map((key) => key.slice(prefix.length)).filter((fileId) => FILE_ID.test(fileId))));
     if (stored === null) return null;
     const { fileIds, ...scene } = stored;
     const ids = (Array.isArray(fileIds) ? fileIds : []).filter((fileId) => FILE_ID.test(fileId));
-    const records = await Promise.all(ids.map((fileId) => this.storage.get(fileKey(id, fileId), STORAGE)));
+    const records = await Promise.all(ids.map((fileId) => this.storage.get(fileKey(id, fileId))));
     // An image whose key is missing shows as Excalidraw's broken-image placeholder.
     scene.files = {};
     ids.forEach((fileId, i) => {
       if (records[i]) scene.files[fileId] = records[i];
     });
-    this.storedFiles.set(id, new Set(Object.keys(scene.files)));
     return scene;
   }
 
@@ -333,7 +351,8 @@ export class StorageBoards {
 
   /* Writes new images first and the scene last, so a stored scene never
      names an image that was not written; images it no longer names are
-     deleted afterwards. Every size is checked before anything is written. */
+     deleted afterwards. Every key and size is checked before anything is
+     written. */
   async writeScene(id, scene) {
     checkBoardId(id);
     const { files, ...rest } = scene;
@@ -341,18 +360,13 @@ export class StorageBoards {
     const fileIds = Object.keys(images).sort();
     const bad = fileIds.find((fileId) => !FILE_ID.test(fileId));
     if (bad) throw new BoardContentError(`An image on this board has an id that cannot be stored (${bad}).`);
+    for (const fileId of fileIds) fileKey(id, fileId);
     const stored = { ...rest, fileIds };
     checkSize(stored, (size) => (
       `This drawing is ${size} without its images, over the 1 MiB that App storage keeps per board. Move part of it to another board.`
     ));
     if (!this.storedFiles.has(id)) this.storedFiles.set(id, new Set());
     const saved = this.storedFiles.get(id);
-    if (fileIds.some((fileId) => saved.has(fileId))) {
-      // Another tab may have saved this board without an image and deleted
-      // its key: trust only the images the stored scene still names.
-      const current = (await this.storage.get(boardKey(id, "scene"), STORAGE))?.fileIds ?? [];
-      for (const fileId of saved) if (!current.includes(fileId)) saved.delete(fileId);
-    }
     const added = fileIds.filter((fileId) => !saved.has(fileId));
     for (const fileId of added) {
       checkSize(images[fileId], (size) => (
@@ -360,12 +374,12 @@ export class StorageBoards {
       ));
     }
     await Promise.all(added.map(async (fileId) => {
-      await this.storage.set(fileKey(id, fileId), images[fileId], STORAGE);
+      await this.storage.set(fileKey(id, fileId), images[fileId]);
       saved.add(fileId);
     }));
-    await this.storage.set(boardKey(id, "scene"), stored, STORAGE);
+    await this.storage.set(boardKey(id, "scene"), stored);
     await Promise.all([...saved].filter((fileId) => !fileIds.includes(fileId)).map(async (fileId) => {
-      await this.storage.delete(fileKey(id, fileId), STORAGE);
+      await this.storage.delete(fileKey(id, fileId));
       saved.delete(fileId);
     }));
   }
