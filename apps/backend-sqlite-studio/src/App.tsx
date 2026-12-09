@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addAudit, loadAudit } from "./audit";
 import {
   DATABASE_FILENAME,
-  MAX_IMPORT_BYTES,
   agentHandoffText,
   agentSetupText,
   dataDirectory,
@@ -140,8 +139,7 @@ function Workbench({ host, home, snapshot, setSnapshot, audit, setAudit, signal,
   });
   const replaceDatabase = () => void perform("Import database", async () => {
     if (!importFile) throw new Error("Choose a SQLite file first.");
-    if (importFile.size > MAX_IMPORT_BYTES) throw new Error("Import is limited to 16 MiB.");
-    const bytes = new Uint8Array(await importFile.arrayBuffer()); const next = await importDatabase(host, home, bytes, signal); setSnapshot(next); setResponse(null); setConfirmImport(false); setImportFile(null); setNotice("Imported database, verified integrity, and applied migrations."); record("Import database", `Replaced ${databasePath} with ${bytes.byteLength.toLocaleString()} validated bytes.`);
+    const next = await importDatabase(host, home, importFile, signal); setSnapshot(next); setResponse(null); setConfirmImport(false); setImportFile(null); setNotice("Imported database, verified integrity, and applied migrations."); record("Import database", `Replaced ${databasePath} with ${importFile.size.toLocaleString()} validated bytes.`);
   });
   const reset = () => void perform("Reset data", async () => {
     await resetData(host, home, signal); record("Reset data", `Deleted only ${directory}.`); setConfirmReset(false); setResponse(null); recheck();

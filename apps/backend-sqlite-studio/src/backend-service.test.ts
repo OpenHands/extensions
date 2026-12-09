@@ -11,7 +11,6 @@ import {
   discoverHome,
   installOrRepair,
   isValidHomePath,
-  parseSqlStatements,
   probePrerequisites,
   resetData,
   runQuery,
@@ -77,16 +76,9 @@ describe("non-mutating prerequisites and setup", () => {
 });
 
 describe("structured query protocol", () => {
-  it("parses semicolons only outside strings and comments", () => {
-    expect(parseSqlStatements("INSERT INTO notes(title) VALUES ('a;b'); -- keep ; here\nSELECT * FROM notes;")).toEqual([
-      "INSERT INTO notes(title) VALUES ('a;b')", "-- keep ; here\nSELECT * FROM notes",
-    ]);
-    expect(() => parseSqlStatements("SELECT 'unfinished")).toThrow("unterminated");
-  });
-
   it("base64-encodes user SQL so it never becomes shell source", async () => {
     const sql = "SELECT '$HOME'; touch /tmp/never; -- it's SQL";
-    const command = commandForPayload({ action: "query", sql, statements: [sql] });
+    const command = commandForPayload({ action: "query", sql });
     expect(command).not.toContain(sql);
     expect(command).toMatch(/^python3 '\.openhands\/apps\/backend-sqlite-studio\/wrapper\.py' '[A-Za-z0-9+/=]+'$/);
     const response = { ...SNAPSHOT, results: [{ columns: ["value"], values: [["ok"]], truncated: false }], rowsAffected: 0, durationMs: 2.5 };

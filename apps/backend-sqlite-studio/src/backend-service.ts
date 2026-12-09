@@ -2,11 +2,11 @@ import type { CanvasHost, DatabaseSnapshot, ProbeStatus, QueryResponse } from ".
 
 export const DATA_SUBPATH = ".openhands/apps/backend-sqlite-studio";
 export const DATABASE_FILENAME = "studio.sqlite3";
-export const RUNTIME_VERSION = "1";
+export const RUNTIME_VERSION = "2";
 export const MAX_IMPORT_BYTES = 16 * 1024 * 1024;
 
 const WRAPPER_SOURCE = String.raw`from __future__ import annotations
-import base64, json, os, re, sqlite3, sys, time
+import base64, json, re, sqlite3, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -85,11 +85,32 @@ def snapshot(conn):
             "journalMode": conn.execute("PRAGMA journal_mode").fetchone()[0], "tables": tables,
             "migrations": migrations, "history": history}
 
+def split_statements(sql):
+    statements = []
+    start = 0
+    for end, char in enumerate(sql):
+        if char == ";" and sqlite3.complete_statement(sql[start:end + 1]):
+            statements.append(sql[start:end + 1])
+            start = end + 1
+    tail = sql[start:].strip()
+    if tail:
+        if not sqlite3.complete_statement(tail + "\n;"):
+            raise ValueError("The SQL editor contains an incomplete statement")
+        statements.append(tail)
+    return statements
+
+def protect_metadata(action, first, second, database, trigger):
+    for identifier in (first, second):
+        if identifier and identifier.lower().startswith("_backend_sqlite_studio_"):
+            return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
 def ensure_safe(statements):
     for statement in statements:
         scrubbed = re.sub(r"'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|--[^\n]*|/\*.*?\*/", " ", statement, flags=re.S)
         upper = " ".join(scrubbed.upper().split())
-        first = upper.split(" ", 1)[0] if upper else ""
+        keyword = re.match(r"[A-Z]+", upper)
+        first = keyword.group() if keyword else ""
         outside_boundary = (
             first in {"ATTACH", "DETACH", "BEGIN", "COMMIT", "END", "ROLLBACK", "SAVEPOINT", "RELEASE"}
             or re.search(r"\bVACUUM\s+INTO\b", upper)
@@ -112,24 +133,27 @@ def handle(request):
         with connect() as conn:
             migrate(conn)
             return snapshot(conn)
-    if action == "import":
-        raw = base64.b64decode(request.get("databaseBase64", ""), validate=True)
-        if len(raw) > 16 * 1024 * 1024 or not raw.startswith(b"SQLite format 3\x00"):
-            raise ValueError("Import must be a valid SQLite file no larger than 16 MiB")
-        ROOT.mkdir(parents=True, exist_ok=True)
-        temporary = ROOT / ".import.sqlite3.tmp"
-        temporary.write_bytes(raw)
+    if action in ("import", "discard_import"):
+        name = request.get("upload", "")
+        if not re.fullmatch(r"\.import-[0-9a-f]{32}\.sqlite3", name):
+            raise ValueError("Invalid SQLite import name")
+        temporary = ROOT / name
         try:
-            with connect(temporary) as check:
-                result = check.execute("PRAGMA integrity_check").fetchone()[0]
-                if result != "ok": raise ValueError("SQLite integrity check failed")
-            for suffix in ("-wal", "-shm", "-journal"):
-                Path(str(DB) + suffix).unlink(missing_ok=True)
-            os.replace(temporary, DB)
-            with connect() as conn:
-                migrate(conn)
-                record("[database import]", "success", f"Imported {len(raw)} bytes")
-                return snapshot(conn)
+            if action == "discard_import":
+                return {}
+            size = temporary.stat().st_size
+            with temporary.open("rb") as stream:
+                if size > 16 * 1024 * 1024 or stream.read(16) != b"SQLite format 3\x00":
+                    raise ValueError("Import must be a valid SQLite file no larger than 16 MiB")
+            with connect(temporary) as source, connect() as destination:
+                if source.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise ValueError("SQLite integrity check failed")
+                migrate(source)
+                source.execute("INSERT INTO _backend_sqlite_studio_history(sql, status, executed_at, message) VALUES (?, ?, ?, ?)",
+                               ("[database import]", "success", now(), f"Imported {size} bytes"))
+                source.commit()
+                source.backup(destination)
+                return snapshot(destination)
         finally:
             temporary.unlink(missing_ok=True)
     if not DB.exists():
@@ -147,9 +171,9 @@ def handle(request):
         finally:
             temporary.unlink(missing_ok=True)
     if action == "query":
-        statements = request.get("statements")
         sql = request.get("sql", "")
-        if not isinstance(statements, list) or not statements:
+        statements = split_statements(sql)
+        if not statements:
             raise ValueError("Enter a complete SQL statement before running the query")
         ensure_safe(statements)
         started = time.perf_counter()
@@ -159,6 +183,7 @@ def handle(request):
             results = []
             try:
                 conn.execute("BEGIN")
+                conn.set_authorizer(protect_metadata)
                 for statement in statements:
                     cursor = conn.execute(statement)
                     if cursor.description:
@@ -218,7 +243,7 @@ wrapper_present=0; database_present=0; initialized=0; runtime_version=''
 [ -f "$app_dir/wrapper.py" ] && wrapper_present=1
 [ -f "$app_dir/studio.sqlite3" ] && database_present=1
 [ -f "$app_dir/.runtime-version" ] && runtime_version=$(head -c 40 "$app_dir/.runtime-version" 2>/dev/null || true)
-[ "$wrapper_present" -eq 1 ] && [ "$database_present" -eq 1 ] && [ "$runtime_version" = '1' ] && initialized=1
+[ "$wrapper_present" -eq 1 ] && [ "$database_present" -eq 1 ] && [ "$runtime_version" = '${RUNTIME_VERSION}' ] && initialized=1
 probe_json=$(printf '{"pythonReady":%s,"pythonVersion":"%s","sqliteModuleVersion":"%s","sqliteCliVersion":"%s","initialized":%s,"wrapperPresent":%s,"databasePresent":%s,"runtimeVersion":"%s"}' "$python_ready" "$python_version" "$python_sqlite" "$sqlite_cli" "$initialized" "$wrapper_present" "$database_present" "$runtime_version")
 if printf '%s' "$probe_json" | base64 --decode >/dev/null 2>&1; then :; fi
 probe64=$(printf '%s' "$probe_json" | base64 | tr -d '\n')
@@ -325,37 +350,9 @@ export async function loadDatabase(host: CanvasHost, home: string, signal?: Abor
   return parseEnvelope(await execute(host, home, commandForPayload({ action: "status" }), 20, signal));
 }
 
-export function parseSqlStatements(sql: string): string[] {
-  const statements: string[] = [];
-  let current = "", quote = "", lineComment = false, blockComment = false;
-  for (let index = 0; index < sql.length; index += 1) {
-    const char = sql[index], next = sql[index + 1] ?? "";
-    if (lineComment) { current += char; if (char === "\n") lineComment = false; continue; }
-    if (blockComment) { current += char; if (char === "*" && next === "/") { current += next; index += 1; blockComment = false; } continue; }
-    if (quote) {
-      current += char;
-      if (char === quote) {
-        if (next === quote && quote !== "]") { current += next; index += 1; }
-        else quote = "";
-      }
-      continue;
-    }
-    if (char === "-" && next === "-") { current += char + next; index += 1; lineComment = true; continue; }
-    if (char === "/" && next === "*") { current += char + next; index += 1; blockComment = true; continue; }
-    if (char === "'" || char === '"' || char === "`") { quote = char; current += char; continue; }
-    if (char === "[") { quote = "]"; current += char; continue; }
-    if (char === ";") { if (current.trim()) statements.push(current.trim()); current = ""; continue; }
-    current += char;
-  }
-  if (quote || blockComment) throw new Error("The SQL editor contains an unterminated quote or comment.");
-  if (current.trim()) statements.push(current.trim());
-  return statements;
-}
-
 export async function runQuery(host: CanvasHost, home: string, sql: string, signal?: AbortSignal): Promise<QueryResponse> {
-  const statements = parseSqlStatements(sql);
-  if (!statements.length) throw new Error("Enter a SQL statement before running the query.");
-  return parseEnvelope(await execute(host, home, commandForPayload({ action: "query", sql, statements }), 60, signal));
+  if (!sql.trim()) throw new Error("Enter a SQL statement before running the query.");
+  return parseEnvelope(await execute(host, home, commandForPayload({ action: "query", sql }), 60, signal));
 }
 
 export async function exportDatabase(host: CanvasHost, home: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; sizeBytes: number }> {
@@ -364,10 +361,22 @@ export async function exportDatabase(host: CanvasHost, home: string, signal?: Ab
   return { bytes, sizeBytes: result.sizeBytes };
 }
 
-export async function importDatabase(host: CanvasHost, home: string, bytes: Uint8Array, signal?: AbortSignal): Promise<DatabaseSnapshot> {
-  if (bytes.byteLength > MAX_IMPORT_BYTES) throw new Error("Import is limited to 16 MiB.");
-  let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte);
-  return parseEnvelope(await execute(host, home, commandForPayload({ action: "import", databaseBase64: btoa(binary) }), 60, signal));
+export async function importDatabase(host: CanvasHost, home: string, file: File, signal?: AbortSignal): Promise<DatabaseSnapshot> {
+  if (file.size > MAX_IMPORT_BYTES) throw new Error("Import is limited to 16 MiB.");
+  throwIfAborted(signal);
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const upload = `.import-${nonce}.sqlite3`;
+  const path = `${dataDirectory(home)}/${upload}`;
+  const body = new FormData();
+  body.append("file", file, upload);
+  try {
+    await host.agentServer.request({ path: `/api/file/upload?path=${encodeURIComponent(path)}`, method: "POST", body });
+    return parseEnvelope(await execute(host, home, commandForPayload({ action: "import", upload }), 60, signal));
+  } catch (error) {
+    // An interrupted upload may have created the file before the wrapper could clean it up.
+    await execute(host, home, commandForPayload({ action: "discard_import", upload }), 20).catch(() => {});
+    throw error;
+  }
 }
 
 export async function resetData(host: CanvasHost, home: string, signal?: AbortSignal): Promise<void> {

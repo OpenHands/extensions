@@ -37,7 +37,7 @@ If Python's SQLite runtime is unavailable, the App does not guess a package mana
 
 ## Structured SQL boundary
 
-There is no shell console. SQL editor text is split into complete statements in the browser, serialized as JSON, UTF-8/base64 encoded, and passed as one shell-safe argument to the fixed Python wrapper. Import bytes use the same base64 JSON envelope. The wrapper decodes the payload and uses Python's `sqlite3` API; user text never becomes shell source.
+There is no shell console. The browser sends SQL editor text to the fixed Python wrapper as a UTF-8/base64 JSON argument. The wrapper uses SQLite’s statement-completion parser to keep trigger bodies together. Import uses a multipart file upload into the App directory and passes only the generated filename to the wrapper.
 
 The wrapper rejects transaction-control statements, `ATTACH`, `DETACH`, `VACUUM INTO`, extension loading, writable-schema changes, and references to its internal migration/history tables. This keeps the editor within the one App-owned database and intentionally avoids becoming a generic database administration console. Result sets are limited to 250 rendered rows.
 
@@ -46,7 +46,7 @@ The initial migration creates a small `notes` table. The Studio includes a schem
 ## Import, export, and reset
 
 - **Export** uses SQLite's backup API to create a consistent temporary snapshot inside the App directory, downloads it in the browser, and removes the temporary file.
-- **Import** accepts at most 16 MiB, requires a second explicit click, checks the SQLite header and `PRAGMA integrity_check`, atomically replaces only `studio.sqlite3`, and reapplies App migrations.
+- **Import** accepts at most 16 MiB, requires a second explicit click, checks the SQLite header and `PRAGMA integrity_check`, applies App migrations to the staged file, then copies it into `studio.sqlite3` in a SQLite backup transaction.
 - **Reset data** first opens an alert dialog showing the exact directory. Only the second **Delete exact directory** action runs the fixed reset command. That command resolves and compares `.openhands/apps/backend-sqlite-studio` under the validated home `cwd`, then deletes only that directory. Reset removes the database, migrations, persistent query history, wrapper, and marker and cannot be undone. The browser-local action record retains the reset event.
 
 ## App-owned backend files
@@ -58,7 +58,7 @@ The initial migration creates a small `notes` table. The Studio includes a schem
 └── studio.sqlite3         # shared database, migrations, query history
 ```
 
-Temporary import/export data is written as `.import.sqlite3.tmp` or `.export.sqlite3.tmp` in that same directory and removed whether the operation succeeds or fails. The App performs no network downloads and starts no background service.
+Temporary import/export data is written as `.import-<random-id>.sqlite3` or `.export.sqlite3.tmp` in that same directory and removed whether the operation succeeds or fails. The App performs no network downloads and starts no background service.
 
 ## Build and automated verification
 
