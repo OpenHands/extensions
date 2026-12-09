@@ -1,8 +1,9 @@
 // Game Studio: shows the game the agent serves on port 12000 in a "Game" tab
 // beside the chat, and sends the user's feedback back to the conversation.
-// On a Canvas with host.conversation.start and .watch, its page is a studio:
-// the user describes a game, the App starts a conversation, and shows its chat
-// beside the game, which reloads as the agent edits it.
+// Its page is a studio: the user describes a game, the App starts a
+// conversation, and shows its chat beside the game, which reloads as the agent
+// finishes a change. It needs a Canvas with conversation panels and
+// host.conversation; on an older one the page only says so.
 //
 // On a local Agent Server every game started here gets its own port (12001,
 // 12002, ...), named in the start message, so two games never share 12000.
@@ -24,7 +25,7 @@ const PREVIEW_NAME = "WORKER_1";
 // its port itself: the agent may not have the game-dev skill.
 const CLOUD_PORT_LINE = `Serve the game on port ${LOCAL_PORT}: the Game tab shows this sandbox's ${PREVIEW_NAME} URL, which is port ${LOCAL_PORT}.`;
 const FEEDBACK_PREFIX = "Game feedback from the Game tab:";
-// The game-dev skill triggers on "game"; the user's words follow unchanged.
+// The game-dev skill triggers on "game studio"; the user's words follow unchanged.
 const START_PREFIX = "Make this game in Game Studio:";
 const PAGE_PATH = "/extensions/game-studio/studio";
 const GAMES_PREFIX = "games/";
@@ -41,7 +42,7 @@ const STATUS_LABELS = {
   starting: "Starting",
   running: "Working",
   idle: "Waiting for you",
-  paused: "Paused: the sandbox sleeps after 20 idle minutes",
+  paused: "Paused: the sandbox is asleep",
   deleted: "Deleted: this game's sandbox is gone, only the chat is left",
   error: "Error: the conversation or the connection to it failed",
 };
@@ -218,11 +219,7 @@ function createSendForm(scope, { field = "input", name, label, placeholder, butt
   return { form, input, status, setStatus, setBusy };
 }
 
-/**
- * The player: Play, Restart, Fullscreen and the frame.
- * `conversationId` is null on the fallback page, which has no conversation to
- * read preview URLs from.
- */
+/** The player: Play, Restart, Fullscreen and the frame. */
 function createPlayer(scope, { host, conversationId, studio }) {
   let resolveRun = 0;
   let previewUrl = "";
@@ -236,15 +233,11 @@ function createPlayer(scope, { host, conversationId, studio }) {
   const note = element("p", { className: "note" });
   note.setAttribute("role", "status");
   const stage = element("div", { className: "stage" });
-  const hint = element("p", { className: "hint" });
-  const canServe = Boolean(conversationId) && typeof host.conversation?.send === "function";
+  const hint = element("p", {
+    className: "hint",
+    textContent: "Blank page or a connection error? The game server may have stopped, for example when the sandbox paused: ask the agent to serve it again.",
+  });
   const serveAgain = button("Serve the game again");
-  const setHint = (port) => {
-    hint.textContent = canServe
-      ? "Blank page or a connection error? The game server may have stopped, for example when the sandbox paused: ask the agent to serve it again."
-      : `Blank page or a connection error? The game server may not be running yet: ask the agent to serve the game on port ${port}, then press Restart.`;
-  };
-  setHint(LOCAL_PORT);
 
   const setNote = (text, isError = false) => {
     note.textContent = text;
@@ -283,14 +276,12 @@ function createPlayer(scope, { host, conversationId, studio }) {
     setNote("Looking for the game...");
     let previews = [];
     let failure = "";
-    if (conversationId && typeof host.conversation?.getPreviewUrls === "function") {
-      try {
-        previews = await host.conversation.getPreviewUrls(conversationId);
-      } catch (error) {
-        failure = `Could not read this conversation's preview URLs: ${errorMessage(error)}. `;
-      }
-      if (scope.disposed || run !== resolveRun) return;
+    try {
+      previews = await host.conversation.getPreviewUrls(conversationId);
+    } catch (error) {
+      failure = `Could not read this conversation's preview URLs: ${errorMessage(error)}. `;
     }
+    if (scope.disposed || run !== resolveRun) return;
     const preview = Array.isArray(previews) ? previews.find((candidate) => candidate?.name === PREVIEW_NAME) : undefined;
     if (preview) {
       try {
@@ -304,13 +295,12 @@ function createPlayer(scope, { host, conversationId, studio }) {
       show("", `${failure}No preview URL yet: the sandbox may still be starting. Press Retry.`, Boolean(failure));
       return;
     }
-    const game = conversationId && studio ? await studio.find(conversationId) : undefined;
+    const game = await studio.find(conversationId);
     if (scope.disposed || run !== resolveRun) return;
     const port = game?.port ?? LOCAL_PORT;
-    setHint(port);
-    let where = `Local Agent Server: the game is served on port ${port} of this machine.`;
-    if (game?.port) where = `Local Agent Server: this game is served on port ${port} of this machine.`;
-    else if (game) where = `Local Agent Server: this game was made before each game got its own port, so port ${LOCAL_PORT} may show another game.`;
+    const where = game?.port
+      ? `Local Agent Server: this game is served on port ${port} of this machine.`
+      : `Local Agent Server: the game is served on port ${port} of this machine.`;
     try {
       show(parsePreviewUrl(`http://localhost:${port}/`), `${failure}${where}`, Boolean(failure));
     } catch (error) {
@@ -322,10 +312,10 @@ function createPlayer(scope, { host, conversationId, studio }) {
   scope.on(serveAgain, "click", async () => {
     serveAgain.disabled = true;
     try {
-      await host.conversation.wake?.(conversationId);
+      await host.conversation.wake(conversationId);
       if (scope.disposed) return;
       const cloud = host.backend?.kind === "cloud";
-      const game = cloud || !studio ? undefined : await studio.find(conversationId);
+      const game = cloud ? undefined : await studio.find(conversationId);
       if (scope.disposed) return;
       const portLine = cloud ? CLOUD_PORT_LINE : game?.port ? `${PORT_LINE} ${game.port}` : "";
       await host.conversation.send(conversationId, portLine ? `${SERVE_AGAIN}\n\n${portLine}` : SERVE_AGAIN);
@@ -355,7 +345,7 @@ function createPlayer(scope, { host, conversationId, studio }) {
   });
   return {
     controls,
-    elements: [controls, note, stage, canServe ? element("div", { className: "row hint-row" }, [hint, serveAgain]) : hint],
+    elements: [controls, note, stage, element("div", { className: "row hint-row" }, [hint, serveAgain])],
     resolve,
     setNote,
     /** Looks for the game only when none is shown, e.g. once a paused sandbox runs again. */
@@ -367,15 +357,12 @@ function createPlayer(scope, { host, conversationId, studio }) {
   };
 }
 
-const canWatch = (host) => typeof host.conversation?.watch === "function";
-const isGamePath = (path) => typeof path === "string" && path.startsWith("game/");
-
 /**
  * Follows the conversation with host.conversation.watch and reloads the player
- * when the agent edits a file under game/ or finishes a turn (running -> idle),
- * once per burst. watch first replays the conversation's history and ends it
- * with one status item, so only items after the first status count as edits.
- * Adds an "Auto-reload" toggle to the player's controls; `onItem` sees every item.
+ * a second after the agent finishes a turn (running -> idle). watch first
+ * replays the conversation's history and ends it with one status item, so only
+ * statuses after that one count. Adds an "Auto-reload" toggle to the player's
+ * controls; `onItem` sees every item.
  */
 function followGame(scope, { host, conversationId, player, onItem }) {
   const toggle = element("input", { type: "checkbox", name: "auto-reload", checked: true });
@@ -406,53 +393,41 @@ function followGame(scope, { host, conversationId, player, onItem }) {
       if (live && status === "running" && item.status === "idle") schedule();
       status = item.status;
       live = true;
-    } else if (live && item.type === "step" && Array.isArray(item.paths) && item.paths.some(isGamePath)) {
-      schedule();
     }
   });
   scope.add(() => {
     cancel();
-    if (typeof unwatch === "function") unwatch();
+    unwatch();
   });
 }
 
-/** The Game tab beside the chat, and the fallback page (`conversationId` null). */
-function mountGame({ host, container, conversationId, studio, intro = [] }) {
+/** The Game tab beside the chat. */
+function mountGame({ host, container, conversationId, studio }) {
   const scope = createScope();
   const player = createPlayer(scope, { host, conversationId, studio });
   const root = element("section", { className: "oh-game-studio" }, [
     element("style", { textContent: STYLE }),
-    ...intro,
     ...player.elements,
   ]);
 
-  if (conversationId) {
-    const watching = canWatch(host);
-    const feedback = createSendForm(scope, {
-      name: "feedback",
-      label: "Feedback for the agent",
-      placeholder: "Make the ship faster...",
-      buttonLabel: "Send feedback",
-      emptyText: "Describe what to change first.",
-      pendingText: "Sending...",
-      async submit(text) {
-        try {
-          await host.conversation.send(conversationId, `${FEEDBACK_PREFIX}\n\n${text}`);
-        } catch (error) {
-          throw new Error(`Could not send: ${errorMessage(error)}`);
-        }
-        return watching
-          ? "Sent. The game reloads when the agent changes it."
-          : "Sent. When the agent says the change is done, press Restart.";
-      },
-    });
-    root.append(feedback.form, feedback.status);
-    if (typeof host.conversation?.send !== "function") {
-      feedback.setBusy(true);
-      feedback.setStatus("This Agent Canvas cannot send messages from Apps: type your feedback in the chat.");
-    }
-    if (watching) followGame(scope, { host, conversationId, player });
-  }
+  const feedback = createSendForm(scope, {
+    name: "feedback",
+    label: "Feedback for the agent",
+    placeholder: "Make the ship faster...",
+    buttonLabel: "Send feedback",
+    emptyText: "Describe what to change first.",
+    pendingText: "Sending...",
+    async submit(text) {
+      try {
+        await host.conversation.send(conversationId, `${FEEDBACK_PREFIX}\n\n${text}`);
+      } catch (error) {
+        throw new Error(`Could not send: ${errorMessage(error)}`);
+      }
+      return "Sent. The game reloads when the agent changes it.";
+    },
+  });
+  root.append(feedback.form, feedback.status);
+  followGame(scope, { host, conversationId, player });
 
   container.append(root);
   player.resolve();
@@ -460,8 +435,8 @@ function mountGame({ host, container, conversationId, studio, intro = [] }) {
   return () => scope.dispose();
 }
 
-const canBuild = (host) => typeof host.conversation?.start === "function" && canWatch(host);
-const storageOf = (host) => (["get", "set", "list"].every((method) => typeof host.storage?.[method] === "function") ? host.storage : null);
+// Conversation panels, host.conversation and host.storage come in the same Canvas release.
+const canBuild = (host) => typeof host.registerConversationPanel === "function" && typeof host.conversation?.start === "function";
 
 /** A storage key segment is 1-250 of [A-Za-z0-9._-], and not "." or "..". */
 const storableId = (id) => /^[A-Za-z0-9._-]{1,250}$/.test(id) && id !== "." && id !== "..";
@@ -473,19 +448,6 @@ function titleFrom(text) {
   const start = words.slice(0, TITLE_WORDS).join(" ");
   const title = start.slice(0, TITLE_LENGTH).trimEnd();
   return words.length > TITLE_WORDS || title.length < start.length ? `${title}...` : title;
-}
-
-const isGamePort = (port) => Number.isInteger(port) && port >= FIRST_GAME_PORT && port <= LAST_GAME_PORT;
-
-/** A saved game: `request` and `port` are absent in games saved before version 0.3.0. */
-function gameRecord(value) {
-  const record = {
-    title: typeof value?.title === "string" && value.title ? value.title : "Untitled game",
-    createdAt: Number.isFinite(value?.createdAt) ? value.createdAt : 0,
-  };
-  if (typeof value?.request === "string" && value.request) record.request = value.request;
-  if (isGamePort(value?.port)) record.port = value.port;
-  return record;
 }
 
 /**
@@ -501,14 +463,12 @@ function createGames(host) {
     games,
     notices: new Map(),
     load() {
-      const storage = storageOf(host);
-      if (!storage) return Promise.resolve();
       loading ??= (async () => {
-        const keys = (await storage.list(GAMES_PREFIX)).filter((key) => key.startsWith(GAMES_PREFIX));
-        const values = await Promise.all(keys.map((key) => storage.get(key)));
+        const keys = (await host.storage.list(GAMES_PREFIX)).filter((key) => key.startsWith(GAMES_PREFIX));
+        const values = await Promise.all(keys.map((key) => host.storage.get(key)));
         keys.forEach((key, index) => {
           const id = key.slice(GAMES_PREFIX.length);
-          if (values[index] !== null && !games.has(id)) games.set(id, gameRecord(values[index]));
+          if (values[index] !== null && !games.has(id)) games.set(id, values[index]);
         });
       })().catch((error) => {
         loading = null;
@@ -543,26 +503,21 @@ function createGames(host) {
     async forget(id) {
       games.delete(id);
       this.notices.delete(id);
-      const storage = storageOf(host);
-      if (storage && typeof storage.delete === "function" && storableId(id)) {
-        await storage.delete(`${GAMES_PREFIX}${id}`).catch(() => {});
-      }
+      if (storableId(id)) await host.storage.delete(`${GAMES_PREFIX}${id}`).catch(() => {});
     },
     /**
      * Forgets the games whose conversation was deleted (in Canvas or elsewhere),
      * except games younger than PRUNE_MIN_AGE_MS. Keeps every game when Canvas
-     * cannot tell (no `exists`, or it failed). Resolves with the forgotten ids.
+     * cannot tell. Resolves with the forgotten ids.
      */
     async prune() {
-      const exists = host.conversation?.exists;
-      if (typeof exists !== "function") return [];
       const ids = [...games].filter(([, game]) => Date.now() - game.createdAt >= PRUNE_MIN_AGE_MS).map(([id]) => id);
       const gone = [];
       for (let start = 0; start < ids.length; start += EXISTS_BATCH) {
         const batch = ids.slice(start, start + EXISTS_BATCH);
         let kept;
         try {
-          kept = new Set(await exists(batch));
+          kept = new Set(await host.conversation.exists(batch));
         } catch {
           return gone;
         }
@@ -576,10 +531,8 @@ function createGames(host) {
     },
     /** Whether Canvas says this game's conversation was deleted; false when it cannot tell. */
     async isGone(id) {
-      const exists = host.conversation?.exists;
-      if (typeof exists !== "function") return false;
       try {
-        return !(await exists([id])).includes(id);
+        return !(await host.conversation.exists([id])).includes(id);
       } catch {
         return false;
       }
@@ -591,11 +544,9 @@ function createGames(host) {
     },
     async add(id, record) {
       games.set(id, record);
-      const storage = storageOf(host);
-      if (!storage) return "";
       if (!storableId(id)) return "its conversation id cannot be a storage key.";
       try {
-        await storage.set(`${GAMES_PREFIX}${id}`, record);
+        await host.storage.set(`${GAMES_PREFIX}${id}`, record);
         return "";
       } catch (error) {
         return errorMessage(error);
@@ -603,8 +554,6 @@ function createGames(host) {
     },
   };
 }
-
-const canDelete = (host) => typeof host.conversation?.delete === "function";
 
 /**
  * A Delete button that asks again before it acts: the first click turns it into
@@ -666,17 +615,14 @@ function createGameList(scope, { host, studio, navigate, currentId = null }) {
           const conversation = button("Conversation", "conversation");
           conversation.setAttribute("aria-label", `Open the conversation of ${game.title}`);
           scope.on(conversation, "click", () => host.navigate(`/conversations/${encodeURIComponent(id)}`));
-          children.push(conversation);
-          if (canDelete(host)) {
-            children.push(createDeleteButton(scope, {
-              label: game.title,
-              onDelete: async () => {
-                await studio.remove(id);
-                if (!scope.disposed) render();
-              },
-              onError: (text) => render(text, true),
-            }));
-          }
+          children.push(conversation, createDeleteButton(scope, {
+            label: game.title,
+            onDelete: async () => {
+              await studio.remove(id);
+              if (!scope.disposed) render();
+            },
+            onError: (text) => render(text, true),
+          }));
         }
         const meta = [];
         if (game.createdAt) meta.push(new Date(game.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
@@ -691,10 +637,6 @@ function createGameList(scope, { host, studio, navigate, currentId = null }) {
     note.classList.toggle("error", isError);
   };
   const load = () => {
-    if (!storageOf(host)) {
-      render("This Agent Canvas cannot save games for Apps: your games are listed until Canvas reloads.");
-      return Promise.resolve();
-    }
     if (!studio.games.size) note.textContent = "Loading your games...";
     else render();
     // A game whose conversation was deleted in Canvas leaves the list too.
@@ -788,9 +730,9 @@ function mountStudioGame({ host, container, navigate, conversationId, studio }) 
   scope.on(openConversation, "click", () => host.navigate(`/conversations/${encodeURIComponent(conversationId)}`));
   const notice = element("p", { className: "note error", textContent: studio.notices.get(conversationId) ?? "" });
   studio.notices.delete(conversationId);
-  const headingButtons = [openConversation];
-  if (canDelete(host)) {
-    headingButtons.push(createDeleteButton(scope, {
+  const headingButtons = [
+    openConversation,
+    createDeleteButton(scope, {
       label: "this game",
       onDelete: async () => {
         await studio.remove(conversationId);
@@ -799,8 +741,8 @@ function mountStudioGame({ host, container, navigate, conversationId, studio }) 
       onError: (text) => {
         notice.textContent = text;
       },
-    }));
-  }
+    }),
+  ];
 
   const chatStatus = element("p", { className: "chat-status", textContent: "Connecting..." });
   chatStatus.setAttribute("role", "status");
@@ -817,7 +759,7 @@ function mountStudioGame({ host, container, navigate, conversationId, studio }) 
     async submit(text) {
       try {
         // A paused sandbox rejects messages; sending is the user's intent to wake it.
-        if (chatStatus.dataset.status === "paused") await host.conversation.wake?.(conversationId);
+        if (chatStatus.dataset.status === "paused") await host.conversation.wake(conversationId);
         await host.conversation.send(conversationId, text);
       } catch (error) {
         throw new Error(`Could not send: ${errorMessage(error)}`);
@@ -825,10 +767,6 @@ function mountStudioGame({ host, container, navigate, conversationId, studio }) 
       return "";
     },
   });
-  if (typeof host.conversation.send !== "function") {
-    chat.setBusy(true);
-    chat.setStatus("This Agent Canvas cannot send messages from Apps: open the conversation to reply.");
-  }
 
   const player = createPlayer(scope, { host, conversationId, studio });
   const root = element("section", { className: "oh-game-studio" }, [
@@ -851,7 +789,7 @@ function mountStudioGame({ host, container, navigate, conversationId, studio }) 
       chatStatus.dataset.status = item.status;
       if (item.status === "deleted") {
         chat.setBusy(true);
-        chat.setStatus("Sandboxes are deleted after 10 days without use, so this game can't run or change any more. Its chat stays in the conversation.");
+        chat.setStatus("This game's sandbox was deleted, so the game can't run or change any more. Its chat stays in the conversation.");
       } else if (item.status === "paused") {
         wasPaused = true;
       } else if (wasPaused && (item.status === "idle" || item.status === "running")) {
@@ -907,32 +845,24 @@ function mountStudioGame({ host, container, navigate, conversationId, studio }) 
   const open = () => {
     followGame(scope, { host, conversationId, player, onItem: addItem });
     // Opening a game is the user's intent: wake its sandbox, then look for the game.
-    if (typeof host.conversation.wake === "function") {
-      player.setNote("Waking the game's sandbox...");
-      host.conversation.wake(conversationId).then(
-        () => {
-          if (!scope.disposed) player.resolve();
-        },
-        (error) => {
-          if (scope.disposed) return;
-          notice.textContent = `Could not wake this game's sandbox: ${errorMessage(error)}`;
-          player.resolve();
-        },
-      );
-    } else {
-      player.resolve();
-    }
+    player.setNote("Waking the game's sandbox...");
+    host.conversation.wake(conversationId).then(
+      () => {
+        if (!scope.disposed) player.resolve();
+      },
+      (error) => {
+        if (scope.disposed) return;
+        notice.textContent = `Could not wake this game's sandbox: ${errorMessage(error)}`;
+        player.resolve();
+      },
+    );
   };
-  if (typeof host.conversation.exists === "function") {
-    studio.isGone(conversationId).then(async (gone) => {
-      if (scope.disposed) return;
-      if (!gone) return open();
-      await studio.forget(conversationId);
-      if (!scope.disposed) showGone();
-    });
-  } else {
-    open();
-  }
+  studio.isGone(conversationId).then(async (gone) => {
+    if (scope.disposed) return;
+    if (!gone) return open();
+    await studio.forget(conversationId);
+    if (!scope.disposed) showGone();
+  });
   return () => scope.dispose();
 }
 
@@ -947,38 +877,31 @@ function mountUnknownPage({ container, navigate }) {
   return () => notice.remove();
 }
 
+const NEEDS_NEWER_CANVAS = "Game Studio needs a newer Agent Canvas.";
+
 export function activate(host) {
   if (host.apiVersion !== "1") throw new Error("Game Studio requires Canvas host API 1.");
+  if (!canBuild(host)) {
+    console.info(NEEDS_NEWER_CANVAS);
+    return host.registerPage("studio", ({ container }) => {
+      const notice = element("p", { className: "oh-game-studio", textContent: NEEDS_NEWER_CANVAS });
+      container.append(notice);
+      return () => notice.remove();
+    });
+  }
   const studio = createGames(host);
   const disposers = [
     host.registerPage("studio", ({ container, path, navigate }) => {
-      if (!canBuild(host)) {
-        if (path) return mountUnknownPage({ container, navigate });
-        const intro = [
-          element("p", {
-            className: "intro",
-            textContent: "Open the Game tab beside a conversation to play the game its agent is building and send feedback.",
-          }),
-          element("p", { className: "note", textContent: "A newer Agent Canvas lets you describe a game here and watch the agent build it." }),
-        ];
-        return mountGame({ host, container, conversationId: null, intro });
-      }
       if (!path) return mountStart({ host, container, navigate, studio });
       if (path.includes("/")) return mountUnknownPage({ container, navigate });
       return mountStudioGame({ host, container, navigate, conversationId: path, studio });
     }),
+    host.registerConversationPanel({
+      id: "game",
+      title: "Game",
+      mount: ({ container, conversationId }) => mountGame({ host, container, conversationId, studio }),
+    }),
   ];
-  if (typeof host.registerConversationPanel === "function") {
-    disposers.push(
-      host.registerConversationPanel({
-        id: "game",
-        title: "Game",
-        mount: ({ container, conversationId }) => mountGame({ host, container, conversationId, studio }),
-      }),
-    );
-  } else {
-    console.info("Game Studio: this Agent Canvas has no conversation panels, so there is no Game tab. Open the Game Studio page instead.");
-  }
   return () => {
     for (const dispose of disposers.reverse()) dispose();
   };

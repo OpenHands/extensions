@@ -34,21 +34,20 @@ function deferred() {
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
- * A Canvas host. `conversation: null` models a Canvas without host.conversation;
- * `start` and `watch` add the studio members, `storage` adds host.storage.
+ * A Canvas host with conversation panels, host.conversation and host.storage;
+ * `older: true` models a Canvas with only registerPage.
  */
 function makeHost({
   kind = "cloud",
-  panels = true,
+  older = false,
   previews = async () => [{ name: "WORKER_1", url: WORKER_1 }],
   send = async () => {},
-  start,
-  watch,
-  wake,
-  exists,
-  remove,
-  conversation = { getPreviewUrls: previews, send, start, watch, wake, exists, delete: remove },
-  storage,
+  start = async () => ({ conversationId: CONVERSATION }),
+  watch = () => () => {},
+  wake = async () => {},
+  exists = async (ids) => ids,
+  remove = async () => {},
+  storage = makeStorage(),
 } = {}) {
   const pages = new Map();
   const conversationPanels = new Map();
@@ -67,56 +66,27 @@ function makeHost({
     },
     agentServer: { request: async () => ({}) },
   };
-  if (panels) {
-    host.registerConversationPanel = (panel) => {
-      assert.ok(!conversationPanels.has(panel.id), `${panel.id} registered twice`);
-      conversationPanels.set(panel.id, panel);
-      return () => conversationPanels.delete(panel.id);
-    };
-  }
-  if (conversation) {
-    host.conversation = {
-      getPreviewUrls: conversation.getPreviewUrls && ((id) => {
-        calls.previews.push(id);
-        return conversation.getPreviewUrls(id);
-      }),
-      send: conversation.send && ((id, text) => {
-        calls.send.push([id, text]);
-        return conversation.send(id, text);
-      }),
-    };
-    if (conversation.start) {
-      host.conversation.start = (options) => {
-        calls.start.push(options);
-        return conversation.start(options);
-      };
-    }
-    if (conversation.wake) {
-      host.conversation.wake = (id) => {
-        calls.wake.push(id);
-        return conversation.wake(id);
-      };
-    }
-    if (conversation.exists) {
-      host.conversation.exists = (ids) => {
-        calls.exists.push(ids);
-        return conversation.exists(ids);
-      };
-    }
-    if (conversation.delete) {
-      host.conversation.delete = (id) => {
-        calls.delete.push(id);
-        return conversation.delete(id);
-      };
-    }
-    if (conversation.watch) {
-      host.conversation.watch = (id, listener) => {
-        calls.watch.push(id);
-        return conversation.watch(id, listener);
-      };
-    }
-  }
-  if (storage) host.storage = storage;
+  if (older) return { host, pages, conversationPanels, calls };
+  host.registerConversationPanel = (panel) => {
+    assert.ok(!conversationPanels.has(panel.id), `${panel.id} registered twice`);
+    conversationPanels.set(panel.id, panel);
+    return () => conversationPanels.delete(panel.id);
+  };
+  // Records the first argument of each call (both for send).
+  const record = (name, method, both = false) => (...args) => {
+    calls[name].push(both ? args : args[0]);
+    return method(...args);
+  };
+  host.conversation = {
+    getPreviewUrls: record("previews", previews),
+    send: record("send", send, true),
+    start: record("start", start),
+    wake: record("wake", wake),
+    exists: record("exists", exists),
+    delete: record("delete", remove),
+    watch: record("watch", watch),
+  };
+  host.storage = storage;
   return { host, pages, conversationPanels, calls };
 }
 
@@ -166,18 +136,20 @@ describe("activation", () => {
     assert.throws(() => activate({ ...host, apiVersion: "2" }), /host API 1/);
   });
 
-  it("registers only the page on a Canvas without conversation panels", async (t) => {
+  it("says on its page that it needs a newer Agent Canvas, on one with only registerPage", (t) => {
     const info = t.mock.method(console, "info", () => {});
-    const { host, pages } = makeHost({ panels: false, kind: "local", conversation: null });
-    activate(host);
+    const { host, pages } = makeHost({ older: true });
+    const dispose = activate(host);
     assert.deepEqual([...pages.keys()], ["studio"]);
-    assert.match(info.mock.calls[0].arguments[0], /no conversation panels/);
+    assert.equal(info.mock.calls[0].arguments[0], "Game Studio needs a newer Agent Canvas.");
 
     const container = document.createElement("div");
-    pages.get("studio")({ container, path: "", navigate() {} });
-    await settle();
-    assert.equal(ui(container).frame().getAttribute("src"), "http://localhost:12000/");
-    assert.equal(container.querySelector("input[name=feedback]"), null);
+    const cleanup = pages.get("studio")({ container, path: "", navigate() {} });
+    assert.equal(container.textContent, "Game Studio needs a newer Agent Canvas.");
+    cleanup();
+    assert.equal(container.childNodes.length, 0);
+    dispose();
+    assert.equal(pages.size, 0);
   });
 });
 
@@ -199,11 +171,6 @@ describe("preview URL", () => {
     const { ui: view } = await mountPanel({ kind: "local", previews: async () => [] });
     assert.equal(view.frame().getAttribute("src"), "http://localhost:12000/");
     assert.match(view.note(), /Local Agent Server/);
-  });
-
-  it("falls back to localhost:12000 on a Canvas without host.conversation", async () => {
-    const { ui: view } = await mountPanel({ kind: "local", conversation: null });
-    assert.equal(view.frame().getAttribute("src"), "http://localhost:12000/");
   });
 
   it("shows an empty state with Retry on Cloud until WORKER_1 exists", async () => {
@@ -307,7 +274,8 @@ describe("Send feedback", () => {
     const pending = deferred();
     const { ui: view, calls } = await mountPanel({ send: () => pending.promise });
     view.submitFeedback("  make the ship faster  ");
-    assert.deepEqual(calls.send, [[CONVERSATION, "Game feedback from the Game tab:\n\nmake the ship faster"]]);
+    await settle();
+    assert.deepEqual(calls.send,[[CONVERSATION, "Game feedback from the Game tab:\n\nmake the ship faster"]]);
     assert.equal(view.button("Send feedback").disabled, true);
     assert.equal(view.feedbackInput().disabled, true);
     assert.match(view.status(), /Sending/);
@@ -345,29 +313,12 @@ describe("Send feedback", () => {
     const { ui: view, calls } = await mountPanel({ send: () => pending.promise });
     view.submitFeedback("faster");
     view.submitFeedback();
+    await settle();
     assert.equal(calls.send.length, 1);
     pending.resolve();
     await settle();
   });
 
-  it("is disabled on a Canvas without host.conversation.send", async () => {
-    const { ui: view, calls } = await mountPanel({ kind: "local", conversation: { getPreviewUrls: async () => [] } });
-    assert.equal(view.button("Send feedback").disabled, true);
-    assert.match(view.status(), /type your feedback in the chat/);
-    view.submitFeedback("faster");
-    assert.equal(calls.send.length, 0);
-  });
-
-  it("is absent on the page, which has no conversation", async () => {
-    const { host, pages, calls } = makeHost({ kind: "local" });
-    activate(host);
-    const container = document.createElement("div");
-    pages.get("studio")({ container, path: "", navigate() {} });
-    await settle();
-    assert.equal(container.querySelector("input[name=feedback]"), null);
-    assert.equal(calls.previews.length, 0);
-    assert.match(container.querySelector(".intro").textContent, /Game tab/);
-  });
 });
 
 describe("lifecycle", () => {
@@ -386,6 +337,7 @@ describe("lifecycle", () => {
     const oldNote = oldContainer.querySelector(".note");
     oldInput.value = "faster";
     oldForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle();
     assert.equal(fake.calls.send.length, 1);
 
     cleanup();
@@ -416,7 +368,7 @@ describe("lifecycle", () => {
     activate(host);
     const container = document.createElement("div");
     const navigations = [];
-    const cleanup = pages.get("studio")({ container, path: "nope", navigate: (path) => navigations.push(path) });
+    const cleanup = pages.get("studio")({ container, path: "a/b", navigate: (path) => navigations.push(path) });
     assert.match(container.textContent, /Unknown Game Studio page/);
     container.querySelector("button").dispatchEvent(new Event("click"));
     assert.deepEqual(navigations, ["/extensions/game-studio/studio"]);
@@ -494,7 +446,7 @@ function studioHost({ conversationId = CONVERSATION, start, watch = makeWatch(),
     options: {
       start: start ?? (async () => ({ conversationId })),
       watch: watch.watch,
-      storage: storage ?? undefined,
+      storage,
       ...options,
     },
   };
@@ -559,7 +511,7 @@ async function startGame(hostOptions, request = "a space shooter with asteroids"
 
 const HISTORY = [
   { type: "message", id: "m1", role: "user", text: "Make this game in Game Studio:\n\na space shooter" },
-  { type: "step", id: "s1", summary: "Edit game/main.js", paths: ["game/main.js"] },
+  { type: "step", id: "s1", summary: "Edit godot/main.gd", paths: ["godot/main.gd"] },
   { type: "message", id: "m2", role: "agent", text: "The game is ready." },
   { type: "status", status: "idle" },
 ];
@@ -585,7 +537,7 @@ describe("studio: start a game", () => {
           "Serve the game on port 12000: the Game tab shows this sandbox's WORKER_1 URL, which is port 12000.",
       },
     ]);
-    assert.match(calls.start[0].message, /game/i, "the game-dev skill triggers on 'game'");
+    assert.match(calls.start[0].message, /(?<![a-z0-9])game studio(?![a-z0-9])/i, "the game-dev skill triggers on 'game studio'");
     assert.deepEqual(navigations, [`${PAGE}/${CONVERSATION}`]);
 
     const [[key, value, options]] = fake.storage.calls.set;
@@ -709,7 +661,7 @@ describe("studio: chat and live reload", () => {
     fake.watcher.emit(...HISTORY);
     assert.deepEqual(view.items(), [
       "message user: Make this game in Game Studio:\n\na space shooter",
-      "step: Edit game/main.js",
+      "step: Edit godot/main.gd",
       "message agent: The game is ready.",
     ]);
     assert.equal(view.chatStatus().textContent, "Waiting for you");
@@ -735,29 +687,7 @@ describe("studio: chat and live reload", () => {
     }
   });
 
-  it("reloads once, a second after a burst of live edits under game/", async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
-    const fake = studioHost();
-    const { view } = await startGame(fake.options);
-    fake.watcher.emit({ type: "status", status: "running" });
-    const frame = view.frame();
-    fake.watcher.emit({ type: "step", id: "s2", summary: "Edit game/main.js", paths: ["game/main.js"] });
-    t.mock.timers.tick(RELOAD_DELAY_MS - 100);
-    fake.watcher.emit({ type: "step", id: "s3", summary: "Create game/assets/ship.png", paths: ["game/assets/ship.png"] });
-    t.mock.timers.tick(RELOAD_DELAY_MS - 100);
-    fake.watcher.emit({ type: "step", id: "s4", summary: "Edit game/index.html", paths: ["game/index.html"] });
-    t.mock.timers.tick(RELOAD_DELAY_MS - 1);
-    assert.ok(view.frame() === frame, "no reload before the burst settles");
-    t.mock.timers.tick(1);
-    const reloaded = view.frame();
-    assert.ok(reloaded !== frame, "one reload after the burst");
-    assert.equal(reloaded.getAttribute("src"), WORKER_1);
-    t.mock.timers.tick(RELOAD_DELAY_MS * 5);
-    assert.ok(view.frame() === reloaded, "only one reload");
-    assert.deepEqual(view.items().slice(-1), ["step: Edit game/index.html"]);
-  });
-
-  it("does not reload for steps outside game/", async (t) => {
+  it("does not reload for steps, even ones that edit game/", async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const fake = studioHost();
     const { view } = await startGame(fake.options);
@@ -765,10 +695,9 @@ describe("studio: chat and live reload", () => {
     const frame = view.frame();
     fake.watcher.emit(
       { type: "step", id: "a", summary: "Run python3 game/serve.py", paths: [] },
-      { type: "step", id: "b", summary: "Edit README.md", paths: ["README.md"] },
-      { type: "step", id: "c", summary: "Edit games/x.js", paths: ["games/x.js", "src/game/y.js"] },
-      { type: "step", id: "d", summary: "Think" },
-      { type: "message", id: "m", role: "agent", text: "Working on game/main.js" },
+      { type: "step", id: "b", summary: "Edit godot/main.gd", paths: ["godot/main.gd"] },
+      { type: "step", id: "c", summary: "Edit game/index.html", paths: ["game/index.html"] },
+      { type: "message", id: "m", role: "agent", text: "Working on godot/main.gd" },
     );
     t.mock.timers.tick(RELOAD_DELAY_MS * 5);
     assert.ok(view.frame() === frame);
@@ -797,7 +726,7 @@ describe("studio: chat and live reload", () => {
     assert.ok(view.frame() === frame);
   });
 
-  it("looks for the game again on Cloud when an edit lands before WORKER_1 exists", async (t) => {
+  it("looks for the game again on Cloud when a turn ends before WORKER_1 exists", async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     let previews = [];
     const fake = studioHost({ previews: async () => previews });
@@ -805,7 +734,7 @@ describe("studio: chat and live reload", () => {
     assert.equal(view.frame(), null);
     fake.watcher.emit({ type: "status", status: "running" });
     previews = [{ name: "WORKER_1", url: WORKER_1 }];
-    fake.watcher.emit({ type: "step", id: "s", summary: "Create game/main.js", paths: ["game/main.js"] });
+    fake.watcher.emit({ type: "status", status: "idle" });
     t.mock.timers.tick(RELOAD_DELAY_MS);
     await settle();
     assert.equal(calls.previews.length, 2);
@@ -816,24 +745,22 @@ describe("studio: chat and live reload", () => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const fake = studioHost();
     const { view } = await startGame(fake.options);
-    fake.watcher.emit({ type: "status", status: "running" });
     const frame = view.frame();
     assert.equal(view.autoReload().checked, true);
-    const edit = (id) => fake.watcher.emit({ type: "step", id, summary: "Edit game/main.js", paths: ["game/main.js"] });
+    const turn = () => fake.watcher.emit({ type: "status", status: "running" }, { type: "status", status: "idle" });
 
-    edit("a");
+    turn();
     view.autoReload().checked = false;
     view.autoReload().dispatchEvent(new Event("change"));
     t.mock.timers.tick(RELOAD_DELAY_MS * 2);
     assert.ok(view.frame() === frame, "turning it off cancels the pending reload");
-    edit("b");
-    fake.watcher.emit({ type: "status", status: "idle" });
+    turn();
     t.mock.timers.tick(RELOAD_DELAY_MS * 2);
     assert.ok(view.frame() === frame, "no reload while off");
 
     view.autoReload().checked = true;
     view.autoReload().dispatchEvent(new Event("change"));
-    edit("c");
+    turn();
     t.mock.timers.tick(RELOAD_DELAY_MS);
     assert.ok(view.frame() !== frame, "reloads again once on");
   });
@@ -844,6 +771,7 @@ describe("studio: chat and live reload", () => {
     const { view, calls } = await startGame(fake.options);
     view.send("  make the ship faster  ");
     view.send();
+    await settle();
     assert.deepEqual(calls.send, [[CONVERSATION, "make the ship faster"]], "sent once, without a prefix");
     assert.equal(view.button("Send").disabled, true);
     assert.equal(view.message().disabled, true);
@@ -893,13 +821,12 @@ describe("studio: your games", () => {
       entries: {
         "games/old": { title: "Snake", createdAt: 1 },
         "games/new": { title: "Tetris", createdAt: 2 },
-        "games/broken": "not a game",
         "other/key": { title: "Not a game", createdAt: 3 },
       },
     });
     const fake = studioHost({ storage });
     const studio = await openStudio(fake.options);
-    assert.deepEqual(studio.view.games(), ["Tetris", "Snake", "Untitled game"]);
+    assert.deepEqual(studio.view.games(), ["Tetris", "Snake"]);
     assert.equal(studio.view.listNote(), "");
     studio.view.q(".games button.open").dispatchEvent(new Event("click"));
     await settle();
@@ -915,18 +842,6 @@ describe("studio: your games", () => {
     const { view } = await openStudio(studioHost({ storage }).options, CONVERSATION);
     await settle();
     assert.equal(view.q("h1").textContent, "Breakout");
-  });
-
-  it("keeps games in memory on a Canvas without host.storage", async () => {
-    const fake = studioHost({ storage: null });
-    const studio = await openStudio(fake.options);
-    assert.match(studio.view.listNote(), /cannot save games .* until Canvas reloads/);
-    studio.view.start("tic tac toe");
-    await settle();
-    assert.equal(studio.view.q("h1").textContent, "tic tac toe");
-    assert.equal(studio.view.notice(), "");
-    studio.view.click("New game");
-    assert.deepEqual(studio.view.games(), ["tic tac toe"]);
   });
 
   it("still opens the game and notes the error when saving it fails", async () => {
@@ -1027,13 +942,10 @@ describe("studio: one port per game, and the games list", () => {
     assert.match(calls.start[0].message, /: 12021$/);
   });
 
-  it("gives a new game the lowest port no saved game uses, ignoring invalid saved ports", async () => {
+  it("gives a new game the lowest port no saved game uses", async () => {
     const fake = local({
       "games/a": { title: "A", createdAt: 1, port: 12001 },
       "games/b": { title: "B", createdAt: 2, port: 12003 },
-      "games/c": { title: "C", createdAt: 3, port: "12002" },
-      "games/d": { title: "D", createdAt: 4, port: 13000 },
-      "games/e": { title: "E", createdAt: 5 },
     });
     const { calls } = await startGame(fake.options, "pong");
     assert.equal(calls.start[0].message, "Make this game in Game Studio:\n\npong\n\nPort for this game on a local Agent Server: 12002");
@@ -1054,16 +966,6 @@ describe("studio: one port per game, and the games list", () => {
     const panel = await mountPanel({ kind: "local", previews: async () => [], storage: makeStorage({ entries }) });
     assert.equal(panel.ui.frame().getAttribute("src"), "http://localhost:12004/");
   });
-
-  for (const [label, record] of [["without a port", {}], ["with a port outside 12001-12999", { port: 80 }]]) {
-    it(`warns that a game saved ${label} may show another game on port 12000`, async () => {
-      const fake = local({ [`games/${CONVERSATION}`]: { title: "Old", createdAt: 1, ...record } });
-      const { view } = await openStudio(fake.options, CONVERSATION);
-      await settle();
-      assert.equal(view.frame().getAttribute("src"), "http://localhost:12000/");
-      assert.match(view.q(".preview .note").textContent, /before each game got its own port, so port 12000 may show another game/);
-    });
-  }
 
   it("keeps WORKER_1 on Cloud and shows no local address", async () => {
     const storage = makeStorage({ entries: { [`games/${CONVERSATION}`]: { title: "Maze", createdAt: 1, port: 12004 } } });
@@ -1150,13 +1052,6 @@ describe("studio: paused and deleted sandboxes", () => {
     assert.deepEqual(calls.previews, [CONVERSATION]);
   });
 
-  it("looks for the game at once and wakes nothing on a Canvas without wake", async () => {
-    const { calls, view } = await openStudio(studioHost().options, CONVERSATION);
-    assert.deepEqual(calls.wake, []);
-    assert.deepEqual(calls.previews, [CONVERSATION]);
-    assert.equal(view.frame().getAttribute("src"), WORKER_1);
-  });
-
   it("stops after the page closes during a wake", async () => {
     const waking = deferred();
     const fake = studioHost({ wake: () => waking.promise });
@@ -1173,7 +1068,7 @@ describe("studio: paused and deleted sandboxes", () => {
     fake.watcher.emit(...HISTORY.slice(0, -1), { type: "status", status: "deleted" });
     assert.equal(view.chatStatus().dataset.status, "deleted");
     assert.equal(view.message().disabled, true);
-    assert.match(view.status(), /deleted after 10 days without use/);
+    assert.match(view.status(), /sandbox was deleted, so the game can't run or change any more/);
   });
 
   it("wakes a paused sandbox before sending, and only then", async () => {
@@ -1260,29 +1155,22 @@ describe("studio: paused and deleted sandboxes", () => {
     assert.equal(view.button("Serve the game again").disabled, false);
   });
 
-  it("offers Serve the game again in the Game tab, and not on the page without a conversation", async () => {
+  it("offers Serve the game again in the Game tab", async () => {
     const panel = await mountPanel();
     panel.ui.click("Serve the game again");
     await settle();
     assert.match(panel.calls.send[0][1], SERVE);
-
-    const { host, pages } = makeHost({ kind: "local" });
-    activate(host);
-    const container = document.createElement("div");
-    pages.get("studio")({ container, path: "", navigate() {} });
-    await settle();
-    assert.equal(ui(container).button("Serve the game again"), undefined);
   });
 });
 
-describe("studio: lifecycle and older Canvas", () => {
+describe("studio: lifecycle", () => {
   it("stops watching, clears the reload timer and ignores late items and answers on close", async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const sending = deferred();
     const fake = studioHost({ send: () => sending.promise });
     const studio = await startGame(fake.options);
     const watcher = fake.watcher.watchers.at(-1);
-    fake.watcher.emit({ type: "status", status: "running" }, { type: "step", id: "s", summary: "Edit game/main.js", paths: ["game/main.js"] });
+    fake.watcher.emit({ type: "status", status: "running" }, { type: "status", status: "idle" });
     studio.view.send("faster");
     const frame = studio.view.frame();
     const status = studio.view.chatStatus();
@@ -1297,7 +1185,7 @@ describe("studio: lifecycle and older Canvas", () => {
     sending.resolve();
     await settle();
     assert.ok(frame.parentNode.querySelector("iframe") === frame, "no reload after close");
-    assert.equal(status.textContent, "Working");
+    assert.equal(status.textContent, "Waiting for you");
     assert.equal(message.value, "faster");
   });
 
@@ -1316,7 +1204,7 @@ describe("studio: lifecycle and older Canvas", () => {
     t.mock.timers.tick(RELOAD_DELAY_MS * 2);
     assert.ok(view.frame() === frame, "history does not reload the tab");
     assert.equal(container.querySelector(".messages"), null, "the tab shows no chat");
-    watch.emit({ type: "status", status: "running" }, { type: "step", id: "s", summary: "Edit game/main.js", paths: ["game/main.js"] });
+    watch.emit({ type: "status", status: "running" }, { type: "status", status: "idle" });
     t.mock.timers.tick(RELOAD_DELAY_MS);
     assert.ok(view.frame() !== frame);
 
@@ -1327,36 +1215,6 @@ describe("studio: lifecycle and older Canvas", () => {
     cleanup();
     assert.equal(watch.watchers[0].disposed, true);
   });
-
-  it("has no Auto-reload in a Game tab without watch", async () => {
-    const { container, ui: view } = await mountPanel();
-    assert.equal(container.querySelector("input[name=auto-reload]"), null);
-    view.submitFeedback("faster");
-    await settle();
-    assert.match(view.status(), /press Restart/);
-  });
-
-  for (const [name, options] of [
-    ["no start or watch", {}],
-    ["start without watch", { start: async () => ({ conversationId: CONVERSATION }) }],
-    ["watch without start", { watch: makeWatch().watch }],
-    ["no host.conversation", { kind: "local", conversation: null }],
-  ]) {
-    it(`keeps the fallback player on a Canvas with ${name}`, async () => {
-      const { host, pages, calls } = makeHost({ kind: "local", ...options });
-      activate(host);
-      const container = document.createElement("div");
-      pages.get("studio")({ container, path: "", navigate() {} });
-      await settle();
-      assert.equal(container.querySelector("textarea"), null);
-      assert.ok(
-        [...container.querySelectorAll(".note")].some((node) => /newer Agent Canvas lets you describe a game here/.test(node.textContent)),
-      );
-      assert.equal(container.querySelector("iframe").getAttribute("src"), "http://localhost:12000/");
-      assert.deepEqual(calls.start, []);
-      assert.deepEqual(calls.watch, []);
-    });
-  }
 
   it("refuses a nested studio route", async () => {
     const { container } = await openStudio(studioHost().options, "a/b");
@@ -1463,12 +1321,6 @@ describe("studio: deleted conversations", () => {
     assert.deepEqual(view.games().sort(), ["Maze", "Pong"]);
     assert.equal(storage.data.has("games/gone-1"), true);
     assert.match(view.listNote(), /Could not delete Pong: Forbidden/);
-  });
-
-  it("offers no Delete without host.conversation.delete", async () => {
-    const { view } = await openStudio(studioHost({ storage: makeStorage({ entries: saved() }) }).options);
-    await settle();
-    assert.equal(view.q(".games button.delete"), null);
   });
 
   it("goes back to Delete when the second click does not come", async (t) => {
