@@ -419,6 +419,8 @@ function mountGame({ host, container, conversationId, studio }) {
     pendingText: "Sending...",
     async submit(text) {
       try {
+        // send rejects while the sandbox is paused or starting; wake waits for it to run.
+        await host.conversation.wake(conversationId);
         await host.conversation.send(conversationId, `${FEEDBACK_PREFIX}\n\n${text}`);
       } catch (error) {
         throw new Error(`Could not send: ${errorMessage(error)}`);
@@ -758,8 +760,9 @@ function mountStudioGame({ host, container, navigate, conversationId, studio }) 
     pendingText: "Sending...",
     async submit(text) {
       try {
-        // A paused sandbox rejects messages; sending is the user's intent to wake it.
-        if (chatStatus.dataset.status === "paused") await host.conversation.wake(conversationId);
+        // send rejects while the sandbox is paused or starting; sending is the
+        // user's intent to wake it, and wake waits until it runs.
+        await host.conversation.wake(conversationId);
         await host.conversation.send(conversationId, text);
       } catch (error) {
         throw new Error(`Could not send: ${errorMessage(error)}`);

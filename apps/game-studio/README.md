@@ -40,7 +40,7 @@ A Cloud sandbox deleted after 10 days is not a deleted conversation: the game st
 
 ### Paused and deleted games
 
-On OpenHands Cloud a conversation's sandbox pauses after 20 idle minutes and is deleted after 10 days. Opening a game is your intent to play it, so the page first wakes its sandbox with `host.conversation.wake`, then looks for the game; sending a message to a paused game wakes it too. The App never wakes a game you did not open: each running sandbox counts against your Cloud limit, and waking one pauses your oldest.
+On OpenHands Cloud a conversation's sandbox pauses after 20 idle minutes and is deleted after 10 days. Opening a game is your intent to play it, so the page first wakes its sandbox with `host.conversation.wake`, then looks for the game. Sending a message wakes it first too, since Canvas refuses a message while the sandbox is paused or starting. The App never wakes a game you did not open: each running sandbox counts against your Cloud limit, and waking one pauses your oldest.
 
 A paused sandbox runs again without the processes the agent started, such as the game's server. When a game comes back from *Paused*, the page says so; press **Serve the game again** (under the game, also in the Game tab) to ask the agent, in one message, to serve it again on the same port. A *Deleted* game keeps its chat in the conversation, but can't run or change any more, so the page disables its message box.
 

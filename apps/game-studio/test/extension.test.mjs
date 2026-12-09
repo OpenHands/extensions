@@ -275,7 +275,8 @@ describe("Send feedback", () => {
     const { ui: view, calls } = await mountPanel({ send: () => pending.promise });
     view.submitFeedback("  make the ship faster  ");
     await settle();
-    assert.deepEqual(calls.send,[[CONVERSATION, "Game feedback from the Game tab:\n\nmake the ship faster"]]);
+    assert.deepEqual(calls.wake, [CONVERSATION], "wakes the sandbox before sending");
+    assert.deepEqual(calls.send, [[CONVERSATION, "Game feedback from the Game tab:\n\nmake the ship faster"]]);
     assert.equal(view.button("Send feedback").disabled, true);
     assert.equal(view.feedbackInput().disabled, true);
     assert.match(view.status(), /Sending/);
@@ -1071,19 +1072,16 @@ describe("studio: paused and deleted sandboxes", () => {
     assert.match(view.status(), /sandbox was deleted, so the game can't run or change any more/);
   });
 
-  it("wakes a paused sandbox before sending, and only then", async () => {
+  it("wakes the sandbox before every message, also while it starts", async () => {
     const fake = tracked();
     const { view } = await openStudio(fake.options, CONVERSATION);
-    fake.watcher.emit({ type: "status", status: "idle" });
-    order.length = 0;
-    view.send("faster");
-    await settle();
-    assert.deepEqual(order, ["send faster"]);
-
-    fake.watcher.emit({ type: "status", status: "paused" });
-    view.send("slower");
-    await settle();
-    assert.deepEqual(order, ["send faster", `wake ${CONVERSATION}`, "send slower"]);
+    for (const [status, text] of [["starting", "faster"], ["idle", "slower"], ["paused", "bigger"]]) {
+      fake.watcher.emit({ type: "status", status });
+      order.length = 0;
+      view.send(text);
+      await settle();
+      assert.deepEqual(order, [`wake ${CONVERSATION}`, `send ${text}`], `while ${status}`);
+    }
   });
 
   it("does not send when waking a paused sandbox fails", async () => {
