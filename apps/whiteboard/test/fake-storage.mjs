@@ -1,8 +1,5 @@
-/* An in-memory host.storage with Canvas's rules: keys of 1-256 characters of
-   [A-Za-z0-9._/-] with no empty, "." or ".." segment, values of at most 1 MiB
-   of compact JSON, and (as on Cloud) at most `maxKeys` keys per scope. Values
-   are copied in and out, like a real round trip. `fail(op, key)` may return an
-   Error to reject that call with. */
+/* An in-memory host.storage with Canvas's key, value-size and key-count rules.
+   `fail(op, key)` may return an Error to reject that call with. */
 
 const KEY = /^[A-Za-z0-9._/-]{1,256}$/;
 const MAX_BYTES = 1024 * 1024;

@@ -287,7 +287,6 @@ try {
       await page.evaluate(() => window.smoke.held?.release());
     }
   }
-  // The same editor on a Cloud host: App storage, and no Agent Server file API.
   await page.evaluate(() => {
     window.smoke.cleanup?.();
     window.smoke.deactivate?.();
@@ -325,7 +324,6 @@ try {
     await page.waitForFunction(() => window.smoke.storage.values.has("boards/default/meta"));
     assert.equal(await storedRectangles(), 1);
 
-    // A rejected write shows in the status and the edit is retried later.
     await page.evaluate(() => { window.smoke.storage.fail = { op: "set", message: "App storage holds at most 1000 keys." }; });
     await draw(700, 250);
     await page.waitForSelector(".whiteboard-app__status[data-state='error']");
@@ -336,7 +334,6 @@ try {
     await page.waitForSelector(".whiteboard-app__status[data-state='saved']");
     assert.equal(await storedRectangles(), 3);
 
-    // A rejected read shows an error with a retry.
     await page.evaluate(() => {
       window.smoke.cleanup();
       window.smoke.storage.fail = { op: "get", message: "Storage is unavailable (503)" };

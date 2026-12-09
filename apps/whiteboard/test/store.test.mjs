@@ -202,7 +202,6 @@ const sceneWith = (files = {}, elements = [{ id: "r", type: "rectangle", version
 });
 const sets = (calls) => calls.filter(([op]) => op === "set").map(([, key]) => key);
 
-/* A Cloud host: App storage and no usable Agent Server file API. */
 function cloudHost(options) {
   const fake = fakeStorage(options);
   const requests = [];
@@ -219,7 +218,6 @@ function cloudHost(options) {
   return { host, requests, ...fake };
 }
 
-/* A local host whose Agent Server holds boards saved by earlier versions. */
 function localHost(files, options) {
   const server = fakeServer(files);
   const fake = fakeStorage(options);
@@ -238,7 +236,6 @@ describe("BoardStore on host.storage", () => {
     assert.deepEqual(stored.fileIds, ["img-a", "img-b"]);
     assert.equal(stored.files, undefined);
     assert.deepEqual(read("boards/default/files/img-a"), image("img-a"));
-    // A later activation reassembles the document.
     assert.deepEqual(await new BoardStore(host).load("default"), scene);
     assert.equal(requests.length, 0, "Cloud never reaches for the Agent Server file API");
   });
@@ -268,7 +265,6 @@ describe("BoardStore on host.storage", () => {
     await b.save("default", JSON.stringify(sceneWith({ x: image("x"), y: image("y") })));
     await a.save("default", JSON.stringify(sceneWith({ x: image("x") }, [{ id: "r", type: "rectangle", version: 2 }])));
     assert.deepEqual(read("boards/default/files/y"), image("y"), "no scene names y now");
-    // The next tab to open the board deletes the key at its first save.
     const c = new BoardStore(host);
     await c.load("default");
     await c.save("default", JSON.stringify(sceneWith({ x: image("x") }, [{ id: "r", type: "rectangle", version: 3 }])));
@@ -291,7 +287,6 @@ describe("BoardStore on host.storage", () => {
     const huge = sceneWith({ ok: image("ok") }, [{ id: "r", type: "freedraw", points: "x".repeat(1.2 * MiB) }]);
     await assert.rejects(store.save("default", JSON.stringify(huge)), /This drawing is 1\.2 MiB without its images/);
     assert.deepEqual(sets(calls), []);
-    // Just under the limit is fine.
     await store.save("default", JSON.stringify(sceneWith({ edge: image("edge", MiB - 200) })));
     assert.deepEqual(sets(calls), ["boards/default/files/edge", "boards/default/scene"]);
   });
@@ -315,8 +310,7 @@ describe("BoardStore on host.storage", () => {
     failing = true;
     await assert.rejects(store.save("default", JSON.stringify(sceneWith({ a: image("a") }))), /503/);
     assert.deepEqual(read("boards/default/scene").fileIds, []);
-    // The image written before the failure is tracked: the next save that
-    // drops it also deletes its key.
+    // The image written before the failure is tracked, so this save deletes its key.
     failing = false;
     await store.save("default", JSON.stringify(sceneWith()));
     assert.equal(read("boards/default/files/a"), undefined);
@@ -370,14 +364,12 @@ describe("copying Agent Server boards into host.storage", () => {
     assert.deepEqual(read("boards/notes/meta"), { title: "Notes", createdAt: "2026-01-01", updatedAt: "2026-02-01" });
     assert.deepEqual(read("legacy-import").skipped, []);
 
-    // Another activation (or tab) finds the record and touches no file.
     const requests = server.requests.length;
     calls.length = 0;
     const again = new BoardStore(host);
     assert.deepEqual((await again.list()).map((b) => b.title), ["Notes", "Bare board"]);
     assert.equal(server.requests.length, requests);
     assert.deepEqual(sets(calls), []);
-    // Edits now go to storage only.
     await again.rename("notes", "Notes v2");
     assert.equal(JSON.parse(server.disk.get(`${ROOT}/notes/meta.json`)).title, "Notes");
     assert.equal(server.requests.length, requests);
@@ -471,7 +463,6 @@ describe("copying Agent Server boards into host.storage", () => {
     });
     const copyB = b.list();
     await atStall;
-    // Tab A copies everything, records the copy, and the user edits a board.
     const a = tab(server.host.agentServer.request);
     assert.deepEqual((await a.list()).map((board) => board.title), ["Notes", "Bare board"]);
     const edited = sceneWith({}, [{ id: "r", type: "rectangle", version: 7 }]);
@@ -485,8 +476,7 @@ describe("copying Agent Server boards into host.storage", () => {
   });
 
   it("skips a board it cannot address or read and copies the rest", async () => {
-    // Its meta and scene keys and the key of image "p" fit in 256 characters;
-    // the key of image "pic" does not.
+    // The key of image "p" fits in 256 characters; that of image "pic" does not.
     const long = `a${"-b".repeat(120)}`;
     const files = {
       ...legacyFiles(),

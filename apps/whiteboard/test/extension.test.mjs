@@ -37,7 +37,6 @@ function makeHost({ request = async () => ({ home: "/home/test" }), storage, kin
     navigate() {},
     agentServer: { request },
   };
-  // Canvas releases before App storage have no host.storage at all.
   if (storage) host.storage = storage;
   return { host, registrations };
 }

@@ -1,21 +1,7 @@
 /* Whiteboard persistence.
 
-   With Canvas App storage (host.storage, on local and Cloud backends), boards
-   are personal: they live in the "user" scope under these keys:
-
-   - boards/<id>/meta: { title, createdAt, updatedAt, archived? };
-   - boards/<id>/scene: the board's Excalidraw document, with its `files`
-     (embedded images) replaced by `fileIds`, the ids of those images;
-   - boards/<id>/files/<fileId>: one embedded image (Excalidraw's file record);
-   - legacy-import: { importedAt, skipped }, written once the boards that
-     earlier versions saved on a local Agent Server (below) have been copied.
-     `skipped` lists the boards that could not be copied, with the reason.
-
-   A value holds at most 1 MiB of JSON, so each image has its own key and is
-   written once; a drawing or an image over that limit is refused with an
-   error instead of being cut down. Cloud keeps at most 1000 keys and 25 MiB
-   per user and App: a board takes two keys plus one per image it shows, and
-   the key of an image removed from a board is deleted by the next save.
+   With Canvas App storage (host.storage), a value holds at most 1 MiB of
+   JSON, so each image of a board has its own key.
 
    On a Canvas without App storage, boards stay files on the owning Agent
    Server, each a directory below
@@ -29,8 +15,7 @@
    file API: it can list subdirectories (search_subdirs) but not files, and it
    has no delete, rename or conditional write. Listing the directories keeps
    the disk the only source of truth, and two tabs creating boards never write
-   the same document. Storage keeps the same shape (a meta key per board, no
-   index) for the same reason.
+   the same document. App storage likewise keeps one meta key per board, no index.
 
    Board ids are stable; renaming only changes the title, and "archive" hides
    a board without deleting anything. The App never reads Canvas credentials. */
@@ -79,7 +64,6 @@ function checkBoardId(id) {
   if (!BOARD_ID.test(id)) throw new Error(`Invalid board id: ${id}`);
 }
 
-/** Stored metadata with defaults for boards that have none (or bad values). */
 function normalizeMeta(id, meta) {
   return {
     id,
@@ -103,8 +87,6 @@ function checkSize(value, describe) {
   }
 }
 
-/* Boards as files on the Agent Server (Canvas without App storage), and the
-   source of the one-time copy into App storage on local backends. */
 class FileBoards {
   constructor(host) {
     this.host = host;
@@ -168,7 +150,6 @@ class FileBoards {
     });
   }
 
-  /** Ids of every board directory, archived ones included. */
   async ids() {
     const root = await this.root();
     const ids = [];
@@ -228,8 +209,6 @@ function refusedStatus(err) {
   return status >= 400 && status < 500 && ![401, 408, 429].includes(status) ? status : null;
 }
 
-/* Boards in Canvas App storage. `legacy` (FileBoards on a local backend, else
-   null) is copied in once before the first read or write. */
 class StorageBoards {
   constructor(storage, legacy) {
     this.storage = storage;
@@ -249,20 +228,14 @@ class StorageBoards {
     return this.importing;
   }
 
-  /** Whether the copy has been recorded, by this tab or another. */
   async imported() {
     const done = await this.storage.get(IMPORT_KEY);
     if (done) this.skipped = Array.isArray(done.skipped) ? done.skipped : [];
     return Boolean(done);
   }
 
-  /* Copies every board on disk that storage does not hold yet, then records
-     the copy so it never runs again. A board that cannot be stored, or whose
-     files the Agent Server refuses to read, is listed in `skipped` (its files
-     stay on disk); any other failure aborts the copy, which the next attempt
-     resumes. Another tab may be copying too: once it has recorded the copy,
-     its boards may have been edited, so this copy stops before the next
-     board instead of overwriting them. */
+  /* Another tab may be copying too: once it has recorded the copy, its boards
+     may have been edited, so stop before the next board instead of overwriting. */
   async importLegacy() {
     if (await this.imported()) return;
     // Meta is written last, so a board without it was cut short: copy it again.
@@ -329,8 +302,7 @@ class StorageBoards {
     await this.ready();
     const prefix = fileKey(id, "");
     const [stored, keys] = await Promise.all([this.storage.get(boardKey(id, "scene")), this.storage.list(prefix)]);
-    // Every image key of the board, also those another tab's save left
-    // behind, so the next save deletes the keys its scene does not name.
+    // Track every image key, so the next save also deletes those another tab left.
     this.storedFiles.set(id, new Set(keys.map((key) => key.slice(prefix.length)).filter((fileId) => FILE_ID.test(fileId))));
     if (stored === null) return null;
     const { fileIds, ...scene } = stored;
@@ -349,10 +321,8 @@ class StorageBoards {
     await this.writeScene(id, scene);
   }
 
-  /* Writes new images first and the scene last, so a stored scene never
-     names an image that was not written; images it no longer names are
-     deleted afterwards. Every key and size is checked before anything is
-     written. */
+  /* Images first and the scene last, so a stored scene never names an
+     unwritten image; every key and size is checked before the first write. */
   async writeScene(id, scene) {
     checkBoardId(id);
     const { files, ...rest } = scene;
@@ -384,7 +354,6 @@ class StorageBoards {
     }));
   }
 
-  /** Boards on disk that could not be copied: [{ id, title, reason }]. */
   async notImported() {
     await this.ready();
     return this.skipped;
