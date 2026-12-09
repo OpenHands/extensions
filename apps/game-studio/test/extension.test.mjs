@@ -1,8 +1,3 @@
-/* Unit tests for the Game Studio App against a fake Canvas host.
-
-   Run: npm test
-*/
-
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -33,10 +28,7 @@ function deferred() {
 // setImmediate, so tests that mock setTimeout can still let promises settle.
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-/**
- * A Canvas host with conversation panels, host.conversation and host.storage;
- * `older: true` models a Canvas with only registerPage.
- */
+/** `older: true` models a Canvas with only registerPage. */
 function makeHost({
   kind = "cloud",
   older = false,
@@ -348,7 +340,6 @@ describe("lifecycle", () => {
     panel.mount({ container: newContainer, conversationId: "conv-2" });
     assert.deepEqual(fake.calls.previews, [CONVERSATION, "conv-2"]);
 
-    // Late answers for the old mount change nothing.
     lookup.resolve([{ name: "WORKER_1", url: WORKER_1 }]);
     sending.resolve();
     await settle();
@@ -378,13 +369,9 @@ describe("lifecycle", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The studio: host.conversation.start and .watch.
-
 const PAGE = "/extensions/game-studio/studio";
 const RELOAD_DELAY_MS = 1000;
 
-/** host.conversation.watch: tests push items with `emit`. */
 function makeWatch() {
   const watchers = [];
   return {
@@ -403,7 +390,7 @@ function makeWatch() {
   };
 }
 
-/** host.storage in memory, with the key rules of the contract. */
+/** Enforces the storage contract's key rules. */
 function makeStorage({ entries = {}, failSet = null, failList = null } = {}) {
   const data = new Map(Object.entries(entries));
   const calls = { set: [] };
@@ -439,7 +426,6 @@ function makeStorage({ entries = {}, failSet = null, failList = null } = {}) {
   };
 }
 
-/** Options for a Canvas with the studio members. */
 function studioHost({ conversationId = CONVERSATION, start, watch = makeWatch(), storage = makeStorage(), ...options } = {}) {
   return {
     watcher: watch,
@@ -453,7 +439,7 @@ function studioHost({ conversationId = CONVERSATION, start, watch = makeWatch(),
   };
 }
 
-/** Activates the App and mounts its page; `navigate` within the page remounts it like Canvas. */
+/** `navigate` within the page remounts it, like Canvas. */
 async function openStudio(hostOptions = {}, path = "") {
   const fake = makeHost(hostOptions);
   const dispose = activate(fake.host);
@@ -502,7 +488,6 @@ function studioUi(container) {
   };
 }
 
-/** Starts a game from the studio and returns the opened game view. */
 async function startGame(hostOptions, request = "a space shooter with asteroids") {
   const studio = await openStudio(hostOptions);
   studio.view.start(request);

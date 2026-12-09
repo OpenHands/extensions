@@ -1,40 +1,27 @@
-// Game Studio: shows the game the agent serves on port 12000 in a "Game" tab
-// beside the chat, and sends the user's feedback back to the conversation.
-// Its page is a studio: the user describes a game, the App starts a
-// conversation, and shows its chat beside the game, which reloads as the agent
-// finishes a change. It needs a Canvas with conversation panels and
-// host.conversation; on an older one the page only says so.
-//
-// On a local Agent Server every game started here gets its own port (12001,
-// 12002, ...), named in the start message, so two games never share 12000.
-// The port is one no saved game uses and nothing on this machine answers on.
-//
-// The frame only displays the agent's served page: its src is always an
-// http(s) preview URL, never srcdoc, and the App never injects code into it.
+// On a local Agent Server each game gets its own port (12001+), so games never share 12000.
+// The frame only loads the agent's http(s) preview URL: never srcdoc, never injected code.
 
 const LOCAL_PORT = 12000;
 const FIRST_GAME_PORT = 12001;
 const LAST_GAME_PORT = 12999;
-// A port another game's server already answers on is skipped; at most this many are asked.
+// At most this many ports are probed for a server that already answers.
 const PORT_PROBES = 20;
 const PORT_PROBE_TIMEOUT_MS = 1500;
-// The game-dev skill reads this line on a local Agent Server.
+// The game-dev skill reads this line.
 const PORT_LINE = "Port for this game on a local Agent Server:";
 const PREVIEW_NAME = "WORKER_1";
-// On Cloud the Game tab frames the sandbox's WORKER_1 URL, so the message names
-// its port itself: the agent may not have the game-dev skill.
+// On Cloud the agent may not have the game-dev skill, so the message names the port.
 const CLOUD_PORT_LINE = `Serve the game on port ${LOCAL_PORT}: the Game tab shows this sandbox's ${PREVIEW_NAME} URL, which is port ${LOCAL_PORT}.`;
 const FEEDBACK_PREFIX = "Game feedback from the Game tab:";
-// The game-dev skill triggers on "game studio"; the user's words follow unchanged.
+// The game-dev skill triggers on "game studio".
 const START_PREFIX = "Make this game in Game Studio:";
 const PAGE_PATH = "/extensions/game-studio/studio";
 const GAMES_PREFIX = "games/";
 const RELOAD_DELAY_MS = 1000;
-// host.conversation.exists takes at most this many ids per call (the backends' batch limit).
+// The backends' batch limit for host.conversation.exists.
 const EXISTS_BATCH = 99;
-// A game this young is never dropped: its conversation may still be starting.
+// A younger game is never pruned: its conversation may still be starting.
 const PRUNE_MIN_AGE_MS = 2 * 60 * 1000;
-// A Delete button asks again for this long, then goes back to "Delete".
 const CONFIRM_MS = 5000;
 const TITLE_WORDS = 6;
 const TITLE_LENGTH = 60;
@@ -109,7 +96,6 @@ const STYLE = `
 
 const errorMessage = (error) => (error instanceof Error ? error.message : String(error));
 
-/** Returns `text` as an absolute http(s) URL, or throws a message for the user. */
 function parsePreviewUrl(text) {
   let url;
   try {
@@ -134,7 +120,7 @@ function element(tag, properties = {}, children = []) {
   return node;
 }
 
-/** Agent replies are Markdown: show `**bold**` and `` `code` `` as such, everything else as plain text. */
+/** Renders only `**bold**` and `` `code` ``; everything else stays plain text. */
 function inlineMarkdown(text) {
   return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).filter(Boolean).map((part) => {
     if (/^\*\*[^*\n]+\*\*$/.test(part)) return element("strong", { textContent: part.slice(2, -2) });
@@ -145,7 +131,6 @@ function inlineMarkdown(text) {
 
 const button = (label, className = "") => element("button", { type: "button", textContent: label, className });
 
-/** Collects a mount's listeners and cleanups; `disposed` turns late work into no-ops. */
 function createScope() {
   const cleanups = [];
   return {
@@ -164,11 +149,7 @@ function createScope() {
   };
 }
 
-/**
- * A text form that submits once at a time: the field and button are disabled
- * while `submit(text)` runs, a rejection keeps the text and shows the error,
- * and success clears the field and shows the text `submit` resolves with.
- */
+/** `submit(text)` resolves with the status to show; a rejection keeps the text. */
 function createSendForm(scope, { field = "input", name, label, placeholder, buttonLabel, emptyText, pendingText, submit }) {
   const input = element(field, { name, placeholder });
   if (field === "input") input.type = "text";
@@ -188,7 +169,6 @@ function createSendForm(scope, { field = "input", name, label, placeholder, butt
 
   scope.on(form, "submit", async (event) => {
     event.preventDefault();
-    // Disabled while a message is in flight, so a second submit is dropped.
     if (send.disabled) return;
     const text = input.value.trim();
     if (!text) {
@@ -209,7 +189,6 @@ function createSendForm(scope, { field = "input", name, label, placeholder, butt
     }
   });
   if (field === "textarea") {
-    // Enter sends, Shift+Enter starts a new line.
     scope.on(input, "keydown", (event) => {
       if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
       event.preventDefault();
@@ -219,7 +198,6 @@ function createSendForm(scope, { field = "input", name, label, placeholder, butt
   return { form, input, status, setStatus, setBusy };
 }
 
-/** The player: Play, Restart, Fullscreen and the frame. */
 function createPlayer(scope, { host, conversationId, studio }) {
   let resolveRun = 0;
   let previewUrl = "";
@@ -308,7 +286,6 @@ function createPlayer(scope, { host, conversationId, studio }) {
     }
   }
 
-  // A click is the user's intent: wake a paused sandbox, then ask the agent.
   scope.on(serveAgain, "click", async () => {
     serveAgain.disabled = true;
     try {
@@ -327,7 +304,7 @@ function createPlayer(scope, { host, conversationId, studio }) {
     }
   });
 
-  // The frame loads as soon as there is a URL; Play hands it the keyboard.
+  // The frame loads as soon as there is a URL; Play only focuses it.
   scope.on(play, "click", () => frame.focus());
   scope.on(restart, "click", () => {
     // A new frame refetches the page; a cross-origin frame cannot be reloaded in place.
@@ -348,22 +325,15 @@ function createPlayer(scope, { host, conversationId, studio }) {
     elements: [controls, note, stage, element("div", { className: "row hint-row" }, [hint, serveAgain])],
     resolve,
     setNote,
-    /** Looks for the game only when none is shown, e.g. once a paused sandbox runs again. */
     findIfMissing: () => {
       if (!previewUrl) resolve();
     },
-    /** Loads the game again without taking the keyboard; looks for it again if there is none yet. */
     reload: () => (previewUrl ? load() : resolve()),
   };
 }
 
-/**
- * Follows the conversation with host.conversation.watch and reloads the player
- * a second after the agent finishes a turn (running -> idle). watch first
- * replays the conversation's history and ends it with one status item, so only
- * statuses after that one count. Adds an "Auto-reload" toggle to the player's
- * controls; `onItem` sees every item.
- */
+// Reloads the player after each agent turn (running -> idle). watch first replays
+// history ending with one status item, so only statuses after it count.
 function followGame(scope, { host, conversationId, player, onItem }) {
   const toggle = element("input", { type: "checkbox", name: "auto-reload", checked: true });
   player.controls.append(element("label", { className: "toggle" }, [toggle, "Auto-reload"]));
@@ -401,7 +371,6 @@ function followGame(scope, { host, conversationId, player, onItem }) {
   });
 }
 
-/** The Game tab beside the chat. */
 function mountGame({ host, container, conversationId, studio }) {
   const scope = createScope();
   const player = createPlayer(scope, { host, conversationId, studio });
@@ -440,11 +409,10 @@ function mountGame({ host, container, conversationId, studio }) {
 // Conversation panels, host.conversation and host.storage come in the same Canvas release.
 const canBuild = (host) => typeof host.registerConversationPanel === "function" && typeof host.conversation?.start === "function";
 
-/** A storage key segment is 1-250 of [A-Za-z0-9._-], and not "." or "..". */
+// Canvas's storage key segment rules.
 const storableId = (id) => /^[A-Za-z0-9._-]{1,250}$/.test(id) && id !== "." && id !== "..";
 const gamePath = (conversationId) => `${PAGE_PATH}/${encodeURIComponent(conversationId)}`;
 
-/** The first words of the request, as the game's title. */
 function titleFrom(text) {
   const words = text.trim().split(/\s+/);
   const start = words.slice(0, TITLE_WORDS).join(" ");
@@ -452,12 +420,7 @@ function titleFrom(text) {
   return words.length > TITLE_WORDS || title.length < start.length ? `${title}...` : title;
 }
 
-/**
- * The user's games for this activation: `games` holds every game started or
- * loaded, `load()` reads the saved ones once (again after a failure), `add()`
- * keeps a new one and saves it, resolving with an error message or "".
- * `notices` carries a save error from the start screen to the game view.
- */
+// `notices` carries a save error from the start screen to the game view.
 function createGames(host) {
   const games = new Map();
   let loading = null;
@@ -478,16 +441,10 @@ function createGames(host) {
       });
       return loading;
     },
-    /** The game for a conversation, after the saved games are read (or failed to be). */
     async find(id) {
       await this.load().catch(() => {});
       return games.get(id);
     },
-    /**
-     * The lowest local port no known game uses and `isTaken` (when given) does
-     * not report in use, asking it about at most PORT_PROBES ports; null when
-     * every port is taken.
-     */
     async nextPort(isTaken) {
       const used = new Set([...games.values()].map((game) => game.port));
       let probes = 0;
@@ -501,17 +458,13 @@ function createGames(host) {
       }
       return null;
     },
-    /** Forgets a game, in memory and in storage; a failed storage delete is left to the next prune. */
+    // A failed storage delete is left to the next prune.
     async forget(id) {
       games.delete(id);
       this.notices.delete(id);
       if (storableId(id)) await host.storage.delete(`${GAMES_PREFIX}${id}`).catch(() => {});
     },
-    /**
-     * Forgets the games whose conversation was deleted (in Canvas or elsewhere),
-     * except games younger than PRUNE_MIN_AGE_MS. Keeps every game when Canvas
-     * cannot tell. Resolves with the forgotten ids.
-     */
+    // Keeps every game when Canvas cannot tell which conversations exist.
     async prune() {
       const ids = [...games].filter(([, game]) => Date.now() - game.createdAt >= PRUNE_MIN_AGE_MS).map(([id]) => id);
       const gone = [];
@@ -531,7 +484,6 @@ function createGames(host) {
       }
       return gone;
     },
-    /** Whether Canvas says this game's conversation was deleted; false when it cannot tell. */
     async isGone(id) {
       try {
         return !(await host.conversation.exists([id])).includes(id);
@@ -539,7 +491,6 @@ function createGames(host) {
         return false;
       }
     },
-    /** Deletes the game's conversation through Canvas, then forgets the game. */
     async remove(id) {
       await host.conversation.delete(id);
       await this.forget(id);
@@ -557,11 +508,6 @@ function createGames(host) {
   };
 }
 
-/**
- * A Delete button that asks again before it acts: the first click turns it into
- * "Delete game and conversation?" for CONFIRM_MS, the second runs `action`.
- * `onError` gets the message of a failed delete.
- */
 function createDeleteButton(scope, { label, onDelete, onError }) {
   const node = button("Delete", "delete");
   node.setAttribute("aria-label", `Delete ${label} and its conversation`);
@@ -596,10 +542,6 @@ function createDeleteButton(scope, { label, onDelete, onError }) {
   return node;
 }
 
-/**
- * The user's games, newest first: each opens its studio page and says when it
- * was made and, locally, where it is served. `currentId` marks the open game.
- */
 function createGameList(scope, { host, studio, navigate, currentId = null }) {
   const note = element("p", { className: "note" });
   const list = element("ul", { className: "games" });
@@ -641,7 +583,6 @@ function createGameList(scope, { host, studio, navigate, currentId = null }) {
   const load = () => {
     if (!studio.games.size) note.textContent = "Loading your games...";
     else render();
-    // A game whose conversation was deleted in Canvas leaves the list too.
     return studio.load().then(() => studio.prune()).then(
       () => !scope.disposed && render(),
       (error) => !scope.disposed && render(`Could not load your saved games: ${errorMessage(error)}`, true),
@@ -650,10 +591,7 @@ function createGameList(scope, { host, studio, navigate, currentId = null }) {
   return { note, list, load };
 }
 
-/**
- * Whether something answers on a port of this machine. A refused connection
- * rejects at once; a server that does not answer in time counts as taken.
- */
+// A refused connection rejects at once; a server too slow to answer counts as taken.
 async function localPortAnswers(port) {
   try {
     await fetch(`http://localhost:${port}/`, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(PORT_PROBE_TIMEOUT_MS) });
@@ -663,7 +601,6 @@ async function localPortAnswers(port) {
   }
 }
 
-/** The studio's first screen: describe a game, or reopen one. */
 function mountStart({ host, container, navigate, studio }) {
   const scope = createScope();
   const request = createSendForm(scope, {
@@ -677,7 +614,7 @@ function mountStart({ host, container, navigate, studio }) {
     async submit(text) {
       // Saved games' ports must be known before picking one.
       await studio.load().catch(() => {});
-      // Only a local game gets its own port; on Cloud each sandbox has its own 12000.
+      // On Cloud each sandbox has its own port 12000.
       const cloud = host.backend?.kind === "cloud";
       const port = cloud ? null : await studio.nextPort(typeof fetch === "function" ? localPortAnswers : null);
       const portLine = cloud ? CLOUD_PORT_LINE : port ? `${PORT_LINE} ${port}` : "";
@@ -689,7 +626,7 @@ function mountStart({ host, container, navigate, studio }) {
         throw new Error(`Could not start: ${errorMessage(error)}`);
       }
       if (typeof conversationId !== "string" || !conversationId) throw new Error("Could not start: Canvas returned no conversation id.");
-      // The conversation exists now, so the game is kept even if the page closed meanwhile.
+      // The conversation exists now, so keep the game even if the page closed.
       const record = { title: titleFrom(text), request: text, createdAt: Date.now() };
       if (port) record.port = port;
       const saveError = await studio.add(conversationId, record);
@@ -718,7 +655,6 @@ function mountStart({ host, container, navigate, studio }) {
   return () => scope.dispose();
 }
 
-/** The studio's game view: the chat beside the player. */
 function mountStudioGame({ host, container, navigate, conversationId, studio }) {
   const scope = createScope();
   const title = element("h1", { textContent: studio.games.get(conversationId)?.title ?? "Game" });
@@ -760,8 +696,6 @@ function mountStudioGame({ host, container, navigate, conversationId, studio }) 
     pendingText: "Sending...",
     async submit(text) {
       try {
-        // send rejects while the sandbox is paused or starting; sending is the
-        // user's intent to wake it, and wake waits until it runs.
         await host.conversation.wake(conversationId);
         await host.conversation.send(conversationId, text);
       } catch (error) {
@@ -824,8 +758,7 @@ function mountStudioGame({ host, container, navigate, conversationId, studio }) 
     request.title = game.request ?? "";
   });
 
-  // Canvas gives a page only a minimum height; while the studio is open its
-  // container takes the page's full height, so the chat and the game fill the window.
+  // Canvas gives a page only a minimum height; take the full height to fill the window.
   const previousHeight = container.style.height;
   container.style.height = "100%";
   scope.add(() => {
@@ -834,7 +767,6 @@ function mountStudioGame({ host, container, navigate, conversationId, studio }) 
   container.append(root);
   scope.add(() => root.remove());
 
-  /** The page for a game whose conversation was deleted: the game is gone too. */
   const showGone = () => {
     title.textContent = "This game was deleted";
     request.textContent = "Its conversation was deleted, so Game Studio removed the game from your list.";
@@ -847,7 +779,7 @@ function mountStudioGame({ host, container, navigate, conversationId, studio }) 
 
   const open = () => {
     followGame(scope, { host, conversationId, player, onItem: addItem });
-    // Opening a game is the user's intent: wake its sandbox, then look for the game.
+    // Opening a game is the user's intent to wake its sandbox.
     player.setNote("Waking the game's sandbox...");
     host.conversation.wake(conversationId).then(
       () => {

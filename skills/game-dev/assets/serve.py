@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
-"""Serve this directory on port 12000 (or the port given as the only argument).
+"""Serve this directory on port 12000 (or the port given), on 127.0.0.1 unless --bind says otherwise.
 
-It listens on loopback (127.0.0.1) unless `--bind` says otherwise. A Cloud
-sandbox's WORKER_1 URL needs every interface: run it with `--bind 0.0.0.0`
-there.
-
-Files are sent gzipped when the browser accepts it, with an ETag from their
-content and "Cache-Control: no-cache": every reload asks again, gets a new
-export at once, and gets "304 Not Modified" for files that did not change,
-such as the 44 MB engine (index.wasm), which is the same after every export.
+A Cloud sandbox's WORKER_1 URL needs `--bind 0.0.0.0`. Content ETags with "no-cache" make
+a reload get a new export at once and a 304 for the unchanged 44 MB engine (index.wasm).
 """
 
 import argparse
@@ -21,10 +15,9 @@ import threading
 from pathlib import Path
 
 _lock = threading.Lock()
-# path -> (size, mtime, etag): each file's content hash, until the file changes on disk.
+# path -> (size, mtime_ns, etag), rehashed only when the file changes on disk.
 _etags: dict[str, tuple[int, int, str]] = {}
-# path -> (etag, gzipped body): compressed once per content, so a re-export that
-# rewrites the engine with the same bytes is neither compressed nor sent again.
+# path -> (etag, gzipped body): a re-export with the same bytes is not compressed again.
 _gzipped: dict[str, tuple[str, bytes]] = {}
 
 

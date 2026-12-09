@@ -1,5 +1,4 @@
-"""The game-dev skill's serve.py (where it listens, how it sends files) and
-godot_setup.py (installs that a failure cannot leave half-written)."""
+"""Tests for the game-dev skill's serve.py and godot_setup.py."""
 
 import gzip
 import hashlib

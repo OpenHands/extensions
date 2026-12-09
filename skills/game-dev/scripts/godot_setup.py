@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
 """Install Godot 4.4.1 and its single-thread Web export template, then print the editor's path.
 
-The editor comes from the official GitHub release and is checked against the
-release's SHA512-SUMS.txt. The export templates ship as one ~1 GB archive; only
-the Web template is needed, so this reads just that entry with HTTP range
-requests (zip CRCs check it). Both are written to a temporary directory and
-moved into place, so an interrupted or concurrent run never leaves a partial
-file behind. Running it again reuses what is installed.
-
-Usage: python3 godot_setup.py [--dir DIR]
+The templates archive is ~1 GB, so only the Web entries are read, with HTTP range requests.
+Files are staged and moved into place, so an interrupted run never leaves a partial file.
 """
 
 import argparse
