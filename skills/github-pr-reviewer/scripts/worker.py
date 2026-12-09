@@ -302,7 +302,7 @@ class PullRequestReviewer(GitHubRepository):
         )
 
     def _event_candidate(self, payload):
-        repository = ((payload.get("repository") or {}).get("full_name") or "")
+        repository = (payload.get("repository") or {}).get("full_name") or ""
         if repository.lower() != self.repository.lower():
             return None
         pr = payload.get("pull_request")
@@ -406,7 +406,8 @@ class PullRequestReviewer(GitHubRepository):
             else ""
         )
         return (
-            prompt + "\n\nAcceptance reporting:\n"
+            prompt
+            + "\n\nAcceptance reporting:\n"
             + checks
             + "- Before publishing anything, read the PR's existing reviews and "
             "comments on GitHub. If this account has already published a review on "
@@ -448,11 +449,11 @@ class PullRequestReviewer(GitHubRepository):
                     raise
                 continue
             labels = {
-                (item.get("name") or "").casefold()
-                for item in issue.get("labels", [])
+                (item.get("name") or "").casefold() for item in issue.get("labels", [])
             }
             if "pull_request" not in issue and labels & {
-                "priority:medium", "priority:high"
+                "priority:medium",
+                "priority:high",
             }:
                 return True
         return False
@@ -487,7 +488,11 @@ class PullRequestReviewer(GitHubRepository):
         ]
         if submitted_review and submitted_review.get("id") is not None:
             reported = next(
-                (review for review in mine if review.get("id") == submitted_review["id"]),
+                (
+                    review
+                    for review in mine
+                    if review.get("id") == submitted_review["id"]
+                ),
                 None,
             )
             reported_at = (reported or {}).get("submitted_at") or ""
@@ -585,9 +590,7 @@ class PullRequestReviewer(GitHubRepository):
             # fresh review request for the new head.
             return True
         if label:
-            self.gh(
-                "DELETE", f"/issues/{pr['number']}/labels/{quote(label, safe='')}"
-            )
+            self.gh("DELETE", f"/issues/{pr['number']}/labels/{quote(label, safe='')}")
         return True
 
     def _annotate_llm_provenance(self, pr, reviews):
@@ -622,7 +625,9 @@ class PullRequestReviewer(GitHubRepository):
             original = review.get("body") or ""
             has_footer = workflow._without_llm_provenance(original) != original.strip()
             try:
-                provenance = self._recorded_review_provenance(conversation_id, review["id"])
+                provenance = self._recorded_review_provenance(
+                    conversation_id, review["id"]
+                )
             except Exception as exc:
                 # Keep an unverifiable agent-written line from claiming a model.
                 # Finish the remaining reviews before the outer guard logs errors.
@@ -653,15 +658,21 @@ class PullRequestReviewer(GitHubRepository):
         if errors:
             raise errors[0]
 
-    def _recorded_review_provenance(self, conversation_id, review_id, *, unavailable=False):
+    def _recorded_review_provenance(
+        self, conversation_id, review_id, *, unavailable=False
+    ):
         """Record server metadata or an explicit unknown fallback outside agent text."""
         key = f"review-provenance-{conversation_id}-{review_id}"
 
         def recorded(value):
-            if (isinstance(value, dict)
+            if (
+                isinstance(value, dict)
                 and value.get("conversation_id") == conversation_id
-                and all(isinstance(value.get(field), str) and value[field]
-                        for field in ("profile", "model"))):
+                and all(
+                    isinstance(value.get(field), str) and value[field]
+                    for field in ("profile", "model")
+                )
+            ):
                 return value["profile"], value["model"]
             return None
 
@@ -670,14 +681,18 @@ class PullRequestReviewer(GitHubRepository):
             if saved is not None:
                 return saved
             provenance = (
-                ("unknown", "unknown") if unavailable
+                ("unknown", "unknown")
+                if unavailable
                 else self.dispatcher.llm_provenance(conversation_id)
             )
             if provenance is None:
                 # Another collector may have recorded it during the lookup.
                 return recorded(agent_conversation._kv_request(key, "GET"))
-            value = {"conversation_id": conversation_id,
-                     "profile": provenance[0], "model": provenance[1]}
+            value = {
+                "conversation_id": conversation_id,
+                "profile": provenance[0],
+                "model": provenance[1],
+            }
             # Every edit, including an unknown fallback, uses the first tuple.
             agent_conversation._kv_request(key + "?nx=true", "PUT", value)
         except Exception as exc:
@@ -690,7 +705,9 @@ class PullRequestReviewer(GitHubRepository):
             if saved is not None:
                 return saved
             if isinstance(exc, HTTPError) and exc.code == 409:
-                raise ValueError("Stored review provenance does not match its conversation") from exc
+                raise ValueError(
+                    "Stored review provenance does not match its conversation"
+                ) from exc
             raise
         return provenance
 
@@ -837,10 +854,9 @@ class PullRequestReviewer(GitHubRepository):
         runs are considered too.
         """
         check_runs = self.check_runs(sha)
-        reporters = (
-            self._latest_check_runs(sha, check_runs)
-            + self._latest_workflow_runs(sha, check_runs)
-        )
+        reporters = self._latest_check_runs(
+            sha, check_runs
+        ) + self._latest_workflow_runs(sha, check_runs)
         return self._classify_runs(reporters)
 
     def _classify_required_runs(self, sha, required):
@@ -1218,9 +1234,11 @@ class PullRequestReviewer(GitHubRepository):
         """
         explicit, unrequested = [], []
         for pr in prs:
-            if pr.get("draft") and label not in {
-                item["name"] for item in pr.get("labels", [])
-            } and not self._outstanding_review_request(pr):
+            if (
+                pr.get("draft")
+                and label not in {item["name"] for item in pr.get("labels", [])}
+                and not self._outstanding_review_request(pr)
+            ):
                 # A draft that is neither labeled nor requested is not reviewable
                 # by the unrequested path either, so drop it before the full read.
                 continue
@@ -1244,7 +1262,11 @@ class PullRequestReviewer(GitHubRepository):
         payload = self._event_payload()
         event_mode = payload is not None
         if not event_mode:
-            selector = self._rotating_window if self.config.get("scan_window", False) else self._scan_candidates
+            selector = (
+                self._rotating_window
+                if self.config.get("scan_window", False)
+                else self._scan_candidates
+            )
             prs = selector(
                 self.gh_pages("/pulls?state=open&sort=updated&direction=asc"), label
             )
@@ -1265,9 +1287,7 @@ class PullRequestReviewer(GitHubRepository):
                     if event_mode and payload.get("action") == "submitted"
                     else None
                 )
-                has_label = label in {
-                    item["name"] for item in pr.get("labels", [])
-                }
+                has_label = label in {item["name"] for item in pr.get("labels", [])}
                 requested = self._outstanding_review_request(pr)
                 trigger_label = label if (not event_mode and has_label) else None
                 unrequested_candidate = False
@@ -1294,7 +1314,9 @@ class PullRequestReviewer(GitHubRepository):
                     # conversation or review is created.
                     if pr.get("draft"):
                         continue
-                    if not self.structured_reviews and self._has_current_head_review(pr["number"], pr["head"]["sha"]):
+                    if not self.structured_reviews and self._has_current_head_review(
+                        pr["number"], pr["head"]["sha"]
+                    ):
                         self._finish_completed_review(pr, None)
                         continue
                     trigger = None
@@ -1337,17 +1359,24 @@ class PullRequestReviewer(GitHubRepository):
                         # completion to reconcile, so clear the label directly:
                         # otherwise the label stays and every later scan re-reads
                         # this head and re-logs with no effect.
-                        if not self._finish_completed_review(
-                            pr, trigger, trigger_label, submitted_review
-                        ) and trigger_label:
+                        if (
+                            not self._finish_completed_review(
+                                pr, trigger, trigger_label, submitted_review
+                            )
+                            and trigger_label
+                        ):
                             self.gh(
                                 "DELETE",
                                 f"/issues/{pr['number']}/labels/"
                                 f"{quote(trigger_label, safe='')}",
                             )
                     continue
-                if not self.structured_reviews and delivery_key is None and self._finish_completed_review(
-                    pr, trigger, trigger_label, submitted_review
+                if (
+                    not self.structured_reviews
+                    and delivery_key is None
+                    and self._finish_completed_review(
+                        pr, trigger, trigger_label, submitted_review
+                    )
                 ):
                     continue
                 if event_mode and payload.get("action") == "submitted":
@@ -1400,10 +1429,10 @@ class PullRequestReviewer(GitHubRepository):
                     ),
                     "config": self.config,
                     "token": self.token,
-                    "start": lambda pr=pr, trigger=trigger, sha=sha,
-                    trigger_label=trigger_label,
-                    delivery_key=delivery_key: self._start_review(
-                        repository_id, pr, trigger, sha, trigger_label, delivery_key
+                    "start": lambda pr=pr, trigger=trigger, sha=sha, trigger_label=trigger_label, delivery_key=delivery_key: (
+                        self._start_review(
+                            repository_id, pr, trigger, sha, trigger_label, delivery_key
+                        )
                     ),
                 }
                 if event_mode:
@@ -1455,13 +1484,22 @@ class PullRequestReviewer(GitHubRepository):
             if label_event:
                 generation += f":label:{label_event['id']}"
             comments = self.gh_pages(f"/issues/{pr['number']}/comments")
-            human = [item for item in comments if (item.get("user") or {}).get("type") != "Bot"
-                     and (item.get("user") or {}).get("login", "").lower() != self.github_login.lower()]
+            human = [
+                item
+                for item in comments
+                if (item.get("user") or {}).get("type") != "Bot"
+                and (item.get("user") or {}).get("login", "").lower()
+                != self.github_login.lower()
+            ]
             if human:
                 generation += f":clarification:{max(int(item['id']) for item in human)}"
             return self.structured_reviews.advance(
-                pr, generation, start=True,
-                explicit=bool(trigger), label=trigger_label, trigger=trigger,
+                pr,
+                generation,
+                start=True,
+                explicit=bool(trigger),
+                label=trigger_label,
+                trigger=trigger,
             )
         result = self.dispatcher.deliver(
             subject=f"{repository_id}:pr:{pr['number']}",

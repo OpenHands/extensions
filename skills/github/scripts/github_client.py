@@ -23,12 +23,14 @@ _SENSITIVE_VALUE_RE = re.compile(
     r"credential|cookie)[a-z0-9_.-]*))(\s*[\"']?\s*[:=]\s*)"
     r'(\[[^\]\r\n]*\]|"[^"\r\n]*"|\'[^\'\r\n]*\'|[^\s,;}\]]+)'
 )
-_AUTH_VALUE_RE = re.compile(
-    r"(?i)\b(?:Bearer|Basic)\s+(?:\[[^\]\r\n]*\]|[^,\s;}\]]+)"
+_AUTH_VALUE_RE = re.compile(r"(?i)\b(?:Bearer|Basic)\s+(?:\[[^\]\r\n]*\]|[^,\s;}\]]+)")
+_GITHUB_TOKEN_RE = re.compile(
+    r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"
 )
-_GITHUB_TOKEN_RE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
 _OPENAI_TOKEN_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")
-_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
+_JWT_RE = re.compile(
+    r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"
+)
 _URL_CREDENTIALS_RE = re.compile(r"(https?://)[^/@\s:]+:[^/@\s]+@", re.IGNORECASE)
 
 
@@ -262,9 +264,7 @@ class GitHubRepository:
         """
         runs = []
         for page in range(1, 101):
-            data = self.gh(
-                "GET", f"/commits/{sha}/check-runs?per_page=100&page={page}"
-            )
+            data = self.gh("GET", f"/commits/{sha}/check-runs?per_page=100&page={page}")
             batch = data.get("check_runs") or []
             runs.extend(batch)
             if len(runs) >= int(data.get("total_count") or 0) or not batch:
@@ -321,7 +321,10 @@ class GitHubRepository:
                 f"GitHub required-check query failed: {data['errors'][0].get('message')}"
             )
         nodes = (
-            (((data.get("data") or {}).get("repository") or {}).get("pullRequest") or {})
+            (
+                ((data.get("data") or {}).get("repository") or {}).get("pullRequest")
+                or {}
+            )
             .get("commits", {})
             .get("nodes")
         ) or []
@@ -429,9 +432,7 @@ def run_repositories(automation_type, conversation=None, dispatcher=None):
             automation.run()
         except Exception as exc:  # noqa: BLE001 - one repository must not block others
             summary = safe_error_summary(exc, getattr(automation, "token", None))
-            failures.append(
-                f"{repository} ({type(exc).__name__}: {summary})"
-            )
+            failures.append(f"{repository} ({type(exc).__name__}: {summary})")
             causes.append(safe_error_cause(exc, getattr(automation, "token", None)))
             print(
                 json.dumps(
@@ -444,5 +445,7 @@ def run_repositories(automation_type, conversation=None, dispatcher=None):
                 flush=True,
             )
     if failures:
-        raise RuntimeError("Automation failed for: " + "; ".join(failures)) from causes[0]
+        raise RuntimeError("Automation failed for: " + "; ".join(failures)) from causes[
+            0
+        ]
     return str(conversation.id) if conversation else None
