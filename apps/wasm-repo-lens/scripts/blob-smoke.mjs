@@ -35,6 +35,10 @@ try {
       `F\t${encode("package.json")}\t256`,
       `C\t${encode("src/App.tsx")}\t${encode('import React from "react";\nexport function App() {}')}`,
       `C\t${encode("package.json")}\t${encode('{\n  "dependencies": {\n    "react": "^19.0.0"\n  }\n}')}`,
+      `F\t${encode("lib.rs")}\t64`,
+      `C\t${encode("lib.rs")}\t${encode("use std::io;\nuse serde::Serialize;\nuse serde::Deserialize;")}`,
+      `F\t${encode("main.go")}\t64`,
+      `C\t${encode("main.go")}\t${encode('import (\n "fmt"\n module "github.com/example/pkg"\n)')}`,
       `H\t${encode("src/App.tsx")}`,
       `H\t${encode("src/App.tsx")}`,
       "",
@@ -59,7 +63,7 @@ try {
           requests.push(request);
           if (request.path === "/api/workspaces") return { workspaceParents: [{ path: "/workspace" }] };
           if (request.path.startsWith("/api/file/search_subdirs")) return { items: [{ path: "/workspace/demo", name: "demo", is_dir: true }] };
-          if (request.body?.timeout === 10) return { exit_code: 0, stdout: "WASM_REPO_LENS_PROBE\t0\t0\n", stderr: "" };
+          if (request.body?.timeout === 10) return { exit_code: 0, stdout: "WASM_REPO_LENS_PROBE\t0\t0\t0\n", stderr: "" };
           return { exit_code: 0, stdout: snapshot, stderr: "" };
         },
       },
@@ -93,6 +97,9 @@ try {
       if (!container.textContent.includes("TypeScript") || !container.textContent.includes("react")) {
         throw new Error("Rust/WASM metrics were not rendered.");
       }
+      if (!container.textContent.includes("serde") || !container.textContent.includes("github.com/example/pkg") || container.textContent.includes("std::io")) {
+        throw new Error("The bundled engine did not aggregate the Rust and Go imports.");
+      }
       const commandCalls = requests.filter((request) => request.path === "/api/bash/execute_bash_command");
       if (commandCalls.length !== 2) throw new Error("Expected exactly probe and snapshot commands.");
       if (commandCalls.some((request) => request.body.cwd !== "/workspace/demo" || request.body.command.includes("/workspace/demo"))) {
@@ -107,7 +114,7 @@ try {
       if (registrations.size !== 0 || activeWorkers !== 0 || container.childElementCount !== 0) {
         throw new Error("Final cleanup left registrations, Workers, or DOM behind.");
       }
-      return { files: 2, commandCalls: commandCalls.length };
+      return { files: 4, commandCalls: commandCalls.length };
     } finally {
       window.Worker = NativeWorker;
       URL.revokeObjectURL(bundleUrl);

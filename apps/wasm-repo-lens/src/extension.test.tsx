@@ -60,7 +60,7 @@ function makeHost(options: { probe?: string; failWorkspaces?: boolean } = {}) {
           return { items: [{ path: WORKSPACE, name: "demo", is_dir: true }] } as never;
         }
         const body = request.body as { command: string; timeout: number };
-        if (body.timeout === 10) return { exit_code: 0, stdout: options.probe ?? "WASM_REPO_LENS_PROBE\t0\t0\n", stderr: "" } as never;
+        if (body.timeout === 10) return { exit_code: 0, stdout: options.probe ?? "WASM_REPO_LENS_PROBE\t0\t0\t0\n", stderr: "" } as never;
         return { exit_code: 0, stdout: "V\t1\n", stderr: "" } as never;
       },
     },
@@ -148,9 +148,18 @@ describe("WASM Repo Lens UI", () => {
     deactivate();
   });
 
+  it("requires Bash before enabling analysis", async () => {
+    const token = workspaceToken(WORKSPACE);
+    const { container, cleanup, deactivate } = await mountAt(`workspace/${token}`, { probe: "WASM_REPO_LENS_PROBE\t0\t0\t1\n" });
+    expect(container.textContent).toContain("Install bash through an OpenHands agent.");
+    expect(container.querySelector('[data-testid="analyze"]')).toBeNull();
+    await act(async () => cleanup());
+    deactivate();
+  });
+
   it("shows safe prerequisite onboarding and copies the fixed agent prompt", async () => {
     const token = workspaceToken(WORKSPACE);
-    const { container, cleanup, deactivate } = await mountAt(`workspace/${token}`, { probe: "WASM_REPO_LENS_PROBE\t0\t1\n" });
+    const { container, cleanup, deactivate } = await mountAt(`workspace/${token}`, { probe: "WASM_REPO_LENS_PROBE\t0\t1\t0\n" });
     expect(container.textContent).toContain("Install ripgrep (rg) through an OpenHands agent.");
     const copy = [...container.querySelectorAll("button")].find((button) => button.textContent === "Copy agent setup prompt")!;
     await act(async () => copy.click());

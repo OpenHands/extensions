@@ -5,11 +5,14 @@ const MAX_WORKSPACES = 240;
 
 export const PROBE_COMMAND = String.raw`git_status=1
 rg_status=1
+bash_status=1
 command -v git >/dev/null 2>&1 && git_status=0
 command -v rg >/dev/null 2>&1 && rg_status=0
-printf 'WASM_REPO_LENS_PROBE\t%s\t%s\n' "$git_status" "$rg_status"`;
+command -v bash >/dev/null 2>&1 && bash_status=0
+printf 'WASM_REPO_LENS_PROBE\t%s\t%s\t%s\n' "$git_status" "$rg_status" "$bash_status"`;
 
-export const SNAPSHOT_COMMAND = String.raw`printf 'V\t1\n'
+export const SNAPSHOT_COMMAND = String.raw`bash -s <<'REPO_LENS_SNAPSHOT'
+printf 'V\t1\n'
 branch=$(git branch --show-current 2>/dev/null || true)
 printf 'B\t%s\n' "$(printf '%s' "$branch" | base64 | tr -d '\n')"
 file_count=0
@@ -31,12 +34,13 @@ rg --files --hidden -0 -g '!.git/**' -g '!node_modules/**' -g '!target/**' -g '!
   case "$file" in
     package.json|*/package.json|Cargo.toml|*/Cargo.toml|go.mod|*/go.mod|pyproject.toml|*/pyproject.toml|requirements.txt|*/requirements.txt|*.js|*.jsx|*.mjs|*.cjs|*.ts|*.tsx|*.py|*.rs|*.go|*.java|*.kt|*.kts|*.c|*.h|*.cc|*.cpp|*.cs|*.rb|*.php|*.swift|*.vue|*.svelte)
       path64=$(printf '%s' "$file" | base64 | tr -d '\n')
-      content64=$(head -c 4096 "$file" 2>/dev/null | base64 | tr -d '\n')
+      content64=$(head -c 4096 < "$file" 2>/dev/null | base64 | tr -d '\n')
       printf 'C\t%s\t%s\n' "$path64" "$content64"
       content_count=$((content_count + 1))
       ;;
   esac
-done | awk 'BEGIN { total=0 } { size=length($0)+1; if (total+size > 350000) { print "T\tcontent-bytes"; exit } print; total+=size }'`;
+done | awk 'BEGIN { total=0 } { size=length($0)+1; if (total+size > 350000) { print "T\tcontent-bytes"; exit } print; total+=size }'
+REPO_LENS_SNAPSHOT`;
 
 interface WorkspaceResponse {
   workspaceParents?: Array<{ path?: unknown }>;
@@ -153,9 +157,9 @@ export async function probePrerequisites(
   signal?: AbortSignal,
 ): Promise<PrerequisiteStatus> {
   const output = await executeReadOnly(host, workspace, PROBE_COMMAND, 10, signal);
-  const match = output.match(/^WASM_REPO_LENS_PROBE\t([01])\t([01])$/m);
+  const match = output.match(/^WASM_REPO_LENS_PROBE\t([01])\t([01])\t([01])$/m);
   if (!match) throw new Error("The prerequisite probe returned an unexpected response.");
-  return { git: match[1] === "0", rg: match[2] === "0" };
+  return { git: match[1] === "0", rg: match[2] === "0", bash: match[3] === "0" };
 }
 
 export function gatherRepositorySnapshot(
@@ -166,4 +170,4 @@ export function gatherRepositorySnapshot(
   return executeReadOnly(host, workspace, SNAPSHOT_COMMAND, 45, signal);
 }
 
-export const SETUP_PROMPT = `Set up the prerequisites for WASM Repo Lens on this Agent Server. Check the operating system and package manager, then install git and ripgrep (the rg command) if either is missing. Do not modify any repository files. Verify with "git --version" and "rg --version", then report what changed.`;
+export const SETUP_PROMPT = `Set up the prerequisites for WASM Repo Lens on this Agent Server. Check the operating system and package manager, then install any missing tools: git, ripgrep (the rg command), and bash. Do not modify any repository files. Verify with "git --version", "rg --version", and "bash --version", then report what changed.`;

@@ -294,7 +294,7 @@ export function App({ host, path, navigate, signal, client }: AppProps) {
   }, [recheck, selected]);
 
   const runAnalysis = useCallback(async () => {
-    if (!selected || !prerequisites?.git || !prerequisites.rg) return;
+    if (!selected || !prerequisites?.git || !prerequisites.rg || !prerequisites.bash) return;
     const controller = startOperation();
     setAnalysis(null);
     setAnalysisError("");
@@ -330,8 +330,8 @@ export function App({ host, path, navigate, signal, client }: AppProps) {
     return <div className="lens-shell"><main className="lens-state"><span className="lens-state-code">404</span><p className="lens-eyebrow">Unknown Repo Lens route</p><h1>This view is outside the map.</h1><button className="lens-button lens-button--primary" type="button" onClick={() => navigate(ROOT_ROUTE)}>Return to analysis</button></main></div>;
   }
 
-  const missing = prerequisites ? [!prerequisites.git ? "git" : "", !prerequisites.rg ? "ripgrep (rg)" : ""].filter(Boolean) : [];
-  const ready = prerequisites?.git && prerequisites.rg;
+  const missing = prerequisites ? [!prerequisites.git ? "git" : "", !prerequisites.rg ? "ripgrep (rg)" : "", !prerequisites.bash ? "bash" : ""].filter(Boolean) : [];
+  const ready = prerequisites?.git && prerequisites.rg && prerequisites.bash;
   const busy = analysisState === "snapshot" || analysisState === "worker";
 
   return (
@@ -375,12 +375,13 @@ export function App({ host, path, navigate, signal, client }: AppProps) {
         {selected ? (
           <section className="lens-readiness" aria-live="polite">
             <div className="lens-readiness-head"><span className="lens-step">02</span><div><h2>Read-only readiness check</h2><p><code>{selected.path}</code></p></div></div>
-            {probeState === "loading" ? <div className="lens-inline-loading"><i /> Checking git and ripgrep without changing the workspace…</div> : null}
+            {probeState === "loading" ? <div className="lens-inline-loading"><i /> Checking git, ripgrep, and bash without changing the workspace…</div> : null}
             {probeState === "error" ? <div className="lens-error" role="alert"><strong>Prerequisite probe failed</strong><span>{probeError}</span><button type="button" onClick={recheck}>Try again</button></div> : null}
             {probeState === "ready" ? (
               <>
                 <div className="lens-checks">
                   <div className={prerequisites?.git ? "is-ready" : "is-missing"}><span>{prerequisites?.git ? "✓" : "!"}</span><div><strong>git</strong><small>{prerequisites?.git ? "Available for branch and churn data" : "Missing on the Agent Server"}</small></div></div>
+                  <div className={prerequisites?.bash ? "is-ready" : "is-missing"}><span>{prerequisites?.bash ? "✓" : "!"}</span><div><strong>bash</strong><small>{prerequisites?.bash ? "Available for reading file records" : "Missing on the Agent Server"}</small></div></div>
                   <div className={prerequisites?.rg ? "is-ready" : "is-missing"}><span>{prerequisites?.rg ? "✓" : "!"}</span><div><strong>ripgrep</strong><small>{prerequisites?.rg ? "Available for bounded file discovery" : "Missing on the Agent Server"}</small></div></div>
                 </div>
                 {missing.length > 0 ? (

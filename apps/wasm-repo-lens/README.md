@@ -20,11 +20,11 @@ The App has one explicit data flow:
 
 1. It discovers candidates from `GET /api/workspaces` and `GET /api/file/search_subdirs` on the active Agent Server.
 2. It accepts only absolute, control-character-free paths returned by that discovery. A selected path is passed as the structured `cwd` field to `POST /api/bash/execute_bash_command`; it is never interpolated into shell text.
-3. A fixed prerequisite script detects `git` and `rg`. A second fixed script reads a bounded inventory, source samples, branch, and recent Git path history.
+3. A fixed prerequisite script detects `git`, `rg`, and `bash`. A second fixed script reads a bounded inventory, source samples, branch, and recent Git path history.
 4. The snapshot moves to an inline browser Worker. The embedded Rust/WASM engine performs the analysis there.
 5. The source snapshot is kept only in memory for that run. The App uses no localStorage, IndexedDB, server-side index, analytics endpoint, or background process. **Export analysis JSON** is a deliberate user action and exports aggregates only, never sampled source.
 
-There is no terminal UI and no text field that can become a command. The App never writes repository files and never runs an installer. If `git` or `rg` is missing, onboarding offers a fixed, copyable OpenHands-agent setup prompt and a recheck action. The agent must detect the operating system and obtain user authority for any relevant system change.
+There is no terminal UI and no text field that can become a command. The App never writes repository files and never runs an installer. If a prerequisite is missing, onboarding offers a fixed, copyable OpenHands-agent setup prompt and a recheck action. The agent must detect the operating system and obtain user authority for any relevant system change.
 
 ## Bounded snapshot
 
@@ -44,10 +44,11 @@ The Rust engine validates and decodes that protocol, rejects parent traversal pa
 
 App users need an active Agent Server whose selected workspace has:
 
-- `git`, for current-branch and churn data; and
-- `rg` (ripgrep), for bounded file discovery.
+- `git` for current-branch and churn data
+- `rg` (ripgrep) for bounded file discovery
+- `bash` for reading NUL-delimited paths, including filenames containing newlines
 
-The first-run probe is non-mutating. Missing tools are explained in the App. The copyable setup prompt asks an OpenHands agent to identify the host package manager, install only missing prerequisites after appropriate user action, avoid repository changes, and verify both version commands.
+The first-run probe is non-mutating. Missing tools are explained in the App. The copyable setup prompt asks an OpenHands agent to identify the host package manager, install only missing prerequisites after appropriate user action, avoid repository changes, and verify the installed versions.
 
 No background services, writable App data directory, downloads, or persistent files are created by WASM Repo Lens.
 
@@ -65,7 +66,7 @@ npm run check
 1. strict TypeScript checking;
 2. a Vite production build;
 3. artifact validation proving `dist/extension.js` is the only output, includes inline CSS, Worker code, and WASM, and has no unresolved imports or sibling runtime URLs;
-4. 26 tests covering activation, declared-page registration, host-version validation, nested routing, workspace/probe success and failures, path validation, exact command request shapes, Worker RPC/error/cancellation, visualization state, onboarding, and cleanup; and
+4. tests covering activation, declared-page registration, host-version validation, nested routing, workspace/probe success and failures, path validation, exact command request shapes, Worker RPC/error/cancellation, visualization state, onboarding, and cleanup; and
 5. a real-Chrome smoke test that Blob-imports the checked-in bundle, discovers a fixture workspace, runs both fixed commands, executes the actual Rust/WASM engine in the inline Worker, checks rendered metrics and the nested data-boundary route, and verifies DOM/Worker/registration cleanup.
 
 Individual commands are `npm run typecheck`, `npm run build`, `npm test`, `npm run test:blob`, and `npm run check:artifact`.
@@ -85,7 +86,7 @@ The build compiles `rust-engine/src/lib.rs` as an optimized `cdylib` and copies 
 The checked-in WASM for version 0.1.0 has SHA-256:
 
 ```text
-370bed950deee7e2d04d6cfe764436360545413cc0dfbc8e57867d9bd7a307c2  src/repo_lens_engine.wasm
+341f6c1301169b7667eb603f7e7774c894459ffafbcbca3274cad79c0d0dd038  src/repo_lens_engine.wasm
 ```
 
 After changing Rust, commit the rebuilt `src/repo_lens_engine.wasm` and the regenerated root `extension.js`. `npm run build` synchronizes the sole Vite output to the checked-in root artifact.
@@ -101,7 +102,7 @@ Use a small test Git repository with several language types, at least one suppor
 3. In Agent Canvas, open **Settings → Apps**, choose **Install from local path**, paste that absolute path, and install.
 4. Enable **WASM Repo Lens** and open **Repo Lens** from the navigation.
 5. Confirm the workspace picker contains only directories reported by the active Agent Server. Select the small test repository.
-6. Confirm the non-mutating readiness check marks `git` and `ripgrep` available. If either is absent, confirm the App explains the missing tool, copies the fixed setup prompt, performs no install itself, and **Recheck prerequisites** works after external setup.
+6. Confirm the non-mutating readiness check marks `git`, `ripgrep`, and `bash` available. If a tool is absent, confirm the App explains the missing tool, copies the fixed setup prompt, performs no install itself, and **Recheck prerequisites** works after external setup.
 7. Choose **Analyze repository**. Confirm file/byte/language/dependency totals and the language, directory, large-file, churn, dependency, and import panels render plausible results.
 8. Start another analysis and immediately select a different workspace or open **Data boundary**. Confirm the in-flight operation cancels without an error toast or stale results.
 9. Return to the original repository and analyze again. Choose **Export analysis JSON** and confirm the downloaded file contains metrics but no sampled source text.

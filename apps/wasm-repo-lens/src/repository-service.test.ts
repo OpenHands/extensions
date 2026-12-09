@@ -1,3 +1,7 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   gatherRepositorySnapshot,
@@ -67,15 +71,35 @@ describe("controlled Agent Server commands", () => {
   it("uses the exact fixed probe request and parses missing prerequisites", async () => {
     const request = vi.fn(async () => ({
       exit_code: 0,
-      stdout: "WASM_REPO_LENS_PROBE\t0\t1\n",
+      stdout: "WASM_REPO_LENS_PROBE\t0\t1\t0\n",
       stderr: "",
     }));
-    await expect(probePrerequisites(hostWithRequest(request), workspace)).resolves.toEqual({ git: true, rg: false });
+    await expect(probePrerequisites(hostWithRequest(request), workspace)).resolves.toEqual({ git: true, rg: false, bash: true });
     expect(request).toHaveBeenCalledWith({
       path: "/api/bash/execute_bash_command",
       method: "POST",
       body: { command: PROBE_COMMAND, cwd: "/workspace/demo", timeout: 10 },
     });
+  });
+
+  it.skipIf(spawnSync("rg", ["--version"]).status !== 0)("collects files, source and history with a POSIX host shell", () => {
+    const repo = mkdtempSync(join(tmpdir(), "repo-lens-protocol-"));
+    const shell = existsSync("/bin/dash") ? "/bin/dash" : "/bin/sh";
+    const path = "line\nbreak.rs";
+    const source = "use serde::Serialize;\n";
+    try {
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      writeFileSync(join(repo, path), source);
+      execFileSync("git", ["add", "."], { cwd: repo });
+      execFileSync("git", ["-c", "user.name=Lens", "-c", "user.email=lens@example.org", "commit", "-qm", "Fixture"], { cwd: repo });
+      expect(execFileSync(shell, ["-c", PROBE_COMMAND], { cwd: repo, encoding: "utf8" }).trim()).toBe("WASM_REPO_LENS_PROBE\t0\t0\t0");
+      const records = execFileSync(shell, ["-c", SNAPSHOT_COMMAND], { cwd: repo, encoding: "utf8" }).trimEnd().split("\n");
+      expect(records).toEqual([
+        "V\t1", `B\t${btoa("main")}`, `F\t${btoa(path)}\t${source.length}`, `H\t${btoa(path)}`, `C\t${btoa(path)}\t${btoa(source)}`,
+      ]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it("uses the exact fixed snapshot request and does not put cwd in shell text", async () => {

@@ -319,7 +319,41 @@ fn package_root(name: &str) -> String {
     }
 }
 
+fn collect_go_imports(path: &str, content: &str, imports: &mut HashMap<String, Reference>) {
+    let mut grouped = false;
+    for line in content.lines().take(500) {
+        let line = line.split("//").next().unwrap_or("").trim();
+        let specs = if grouped {
+            line
+        } else if let Some(rest) = line.strip_prefix("import") {
+            if !rest.starts_with(|c: char| c.is_whitespace() || c == '(' || c == '"' || c == '`') {
+                continue;
+            }
+            let rest = rest.trim_start();
+            grouped = rest.starts_with('(');
+            rest.trim_start_matches('(')
+        } else {
+            continue;
+        };
+        if specs.ends_with(')') {
+            grouped = false;
+        }
+        for spec in specs.trim_end_matches(')').split(';') {
+            // A spec has an optional local name followed by a quoted import path.
+            let Some(literal) = spec.split_whitespace().last() else { continue };
+            let Some(quote @ ('"' | '`')) = literal.chars().next() else { continue };
+            if let Some(package) = literal[1..].strip_suffix(quote) {
+                add_reference(imports, package, path);
+            }
+        }
+    }
+}
+
 fn collect_imports(path: &str, content: &str, imports: &mut HashMap<String, Reference>) {
+    if path.ends_with(".go") {
+        collect_go_imports(path, content, imports);
+        return;
+    }
     for line in content.lines().take(500) {
         let trimmed = line.trim();
         let mut found: Option<String> = None;
@@ -332,8 +366,9 @@ fn collect_imports(path: &str, content: &str, imports: &mut HashMap<String, Refe
             found = trimmed.split_whitespace().nth(1).map(str::to_string);
         } else if let Some(value) = quoted_after(trimmed, "require(") {
             found = Some(value);
-        } else if trimmed.starts_with("use ") {
-            found = trimmed.split_whitespace().nth(1).map(|value| value.trim_end_matches(';').to_string());
+        } else if let Some(value) = trimmed.strip_prefix("use ").or_else(|| trimmed.strip_prefix("pub use ")) {
+            let item = value.split_whitespace().next().unwrap_or("").trim_end_matches(';');
+            found = Some(item.trim_start_matches("::").split("::").next().unwrap_or("").to_string());
         } else if trimmed.starts_with("#include") {
             found = trimmed.split(['<', '>', '"']).nth(1).map(str::to_string);
         }
@@ -453,6 +488,31 @@ mod tests {
         assert!(output.contains("\"path\":\"src/lib.rs\""));
         assert!(output.contains("\"name\":\"serde\""));
         assert!(output.contains("\"truncated\":true"));
+    }
+
+    #[test]
+    fn groups_rust_imports_by_external_crate() {
+        let mut imports = HashMap::new();
+        collect_imports("lib.rs", "use std::io;\nuse crate::models::A;\nuse self::B;\nuse super::C;\nuse serde::Serialize;\npub use ::serde::Deserialize;", &mut imports);
+        assert_eq!(imports.len(), 1);
+        assert_eq!(imports["serde"].count, 2);
+    }
+
+    #[test]
+    fn reads_single_grouped_and_aliased_go_imports() {
+        let mut imports = HashMap::new();
+        collect_imports("main.go", r#"import "os"
+import (
+    "fmt"
+    renamed "github.com/x/y"
+    _ `example.com/driver`
+)
+var name = "ignored"
+"#, &mut imports);
+        assert_eq!(imports.len(), 4);
+        for package in ["os", "fmt", "github.com/x/y", "example.com/driver"] {
+            assert_eq!(imports[package].count, 1);
+        }
     }
 
     #[test]

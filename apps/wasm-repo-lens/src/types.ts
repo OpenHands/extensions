@@ -42,6 +42,7 @@ export interface WorkspaceCandidate {
 export interface PrerequisiteStatus {
   git: boolean;
   rg: boolean;
+  bash: boolean;
 }
 
 export interface RankedMetric {
