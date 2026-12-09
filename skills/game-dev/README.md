@@ -6,7 +6,7 @@ The agent builds the game with [Godot 4.4](https://godotengine.org/) in GDScript
 
 ## Triggers
 
-`game`, `godot`, `space shooter`, `platformer`. Feedback messages from the Game tab start with "Game feedback" and requests from the Game Studio page with "Make this game in Game Studio", so they match the `game` trigger too.
+`godot`, `game studio`, `game feedback`. Requests from the Game Studio page start with "Make this game in Game Studio" and feedback messages from the Game tab with "Game feedback", so the skill loads for both. A trigger matches only as whole words, and there is no bare `game` trigger, so a message about a "game plan" or "game theory" does not load it.
 
 ## Files
 

@@ -2,10 +2,9 @@
 name: game-dev
 description: Build or change a browser game that the user plays in the Agent Canvas Game tab or the Game Studio page - a Godot 4 game in godot/, exported for the web into game/ and served on port 12000. Use when the user asks to make or change a game, or sends a "Make this game in Game Studio" or "Game feedback" message.
 triggers:
-- game
 - godot
-- space shooter
-- platformer
+- game studio
+- game feedback
 ---
 
 # Game development for the Game tab
@@ -16,18 +15,12 @@ The user may be watching you build: in the Game tab, or in the Game Studio page,
 
 ## Make a new game
 
-1. **Install Godot and copy the starter.** This skill's `scripts/godot_setup.py` downloads the Godot 4.4.1 editor from the official release, checks its SHA-512, reads only the Web export template (about 20 MB) out of the 1 GB template archive, and prints the editor's path. It takes about 15 seconds and reuses what it installed on later runs. If you were not told where this skill is, find it with:
+1. **Install Godot and copy the starter.** This skill's `scripts/godot_setup.py` downloads the Godot 4.4.1 editor from the official release, checks its SHA-512, reads only the Web export template (about 20 MB) out of the 1 GB template archive, and prints the editor's path. It takes about 15 seconds and reuses what it installed on later runs. `<skill-dir>` is the folder of this skill's `SKILL.md`:
 
    ```bash
-   SKILL=$(dirname "$(find ${EXTENSIONS_PATH:+"$EXTENSIONS_PATH"} ~/.openhands /opt -type f -path '*/game-dev/scripts/godot_setup.py' -print -quit 2>/dev/null)")/..
-   ```
-
-   If it is not on disk, get it from the extensions repository: `git clone --depth 1 --filter=blob:none --sparse https://github.com/OpenHands/extensions /tmp/extensions && git -C /tmp/extensions sparse-checkout set skills/game-dev`, and use `SKILL=/tmp/extensions/skills/game-dev`. Then:
-
-   ```bash
-   GODOT=$(python3 "$SKILL/scripts/godot_setup.py")
-   cp -R "$SKILL/assets/godot-starter" godot
-   mkdir -p game && cp "$SKILL/assets/serve.py" game/serve.py
+   GODOT=$(python3 <skill-dir>/scripts/godot_setup.py)
+   cp -R <skill-dir>/assets/godot-starter godot
+   mkdir -p game && cp <skill-dir>/assets/serve.py game/serve.py
    ```
 
    The starter is a small playable scene (catch the falling stars) with the Compatibility renderer and a single-thread Web export preset that writes `../game/index.html`. `GODOT` is only set in this shell: run the setup script again to get the path later.
