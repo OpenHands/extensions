@@ -4,7 +4,9 @@
 The editor comes from the official GitHub release and is checked against the
 release's SHA512-SUMS.txt. The export templates ship as one ~1 GB archive; only
 the Web template is needed, so this reads just that entry with HTTP range
-requests (zip CRCs check it). Running it again reuses what is installed.
+requests (zip CRCs check it). Both are written to a temporary directory and
+moved into place, so an interrupted or concurrent run never leaves a partial
+file behind. Running it again reuses what is installed.
 
 Usage: python3 godot_setup.py [--dir DIR]
 """
@@ -14,8 +16,10 @@ import hashlib
 import io
 import os
 import platform
+import shutil
 import stat
 import sys
+import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -127,9 +131,17 @@ def install_editor(root: Path) -> Path:
     if hashlib.sha512(data).hexdigest() != expected:
         sys.exit(f"{asset} does not match its SHA-512 sum.")
     root.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        archive.extractall(root)
-    editor.chmod(editor.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    # The binary on Linux, Godot.app on macOS.
+    top = Path(inner).parts[0]
+    with tempfile.TemporaryDirectory(dir=root, prefix=".godot-setup-") as staging:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            archive.extractall(staging)
+        staged = Path(staging) / inner
+        staged.chmod(staged.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        # Skip if another run installed it meanwhile; else replace a partial Godot.app.
+        if not editor.is_file():
+            shutil.rmtree(root / top, ignore_errors=True)
+            os.replace(Path(staging) / top, root / top)
     return editor
 
 
@@ -142,9 +154,12 @@ def install_web_templates() -> Path:
         io.BufferedReader(RangeFile(f"{RELEASE}/{TEMPLATES}"), 1 << 20)
     ) as archive:
         target.mkdir(parents=True, exist_ok=True)
-        for name in (*WEB_TEMPLATES, "version.txt"):
-            # ZipFile.read checks the entry's CRC.
-            (target / name).write_bytes(archive.read(f"templates/{name}"))
+        with tempfile.TemporaryDirectory(dir=target, prefix=".godot-setup-") as staging:
+            for name in (*WEB_TEMPLATES, "version.txt"):
+                staged = Path(staging) / name
+                # ZipFile.read checks the entry's CRC.
+                staged.write_bytes(archive.read(f"templates/{name}"))
+                os.replace(staged, target / name)
     return target
 
 

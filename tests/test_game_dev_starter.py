@@ -1,17 +1,22 @@
-"""The game-dev skill's serve.py: where it listens, and how it sends files."""
+"""The game-dev skill's serve.py (where it listens, how it sends files) and
+godot_setup.py (installs that a failure cannot leave half-written)."""
 
 import gzip
+import hashlib
 import http.client
 import http.server
+import io
 import runpy
 import shutil
 import sys
 import threading
+import zipfile
 from pathlib import Path
 
 import pytest
 
-SERVE = Path(__file__).parent.parent / "skills/game-dev/assets/serve.py"
+SKILL = Path(__file__).parent.parent / "skills/game-dev"
+SERVE = SKILL / "assets/serve.py"
 
 
 @pytest.mark.parametrize(
@@ -128,3 +133,74 @@ def test_serve_still_serves_index_and_404(game_server):
     assert (page.status, body) == (200, b"<html>game</html>")
     missing, _ = get("/nope.js")
     assert missing.status == 404
+
+
+def zip_bytes(files):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+@pytest.fixture
+def setup():
+    """godot_setup.py's functions, with a fake Linux release."""
+    module = runpy.run_path(str(SKILL / "scripts/godot_setup.py"))
+    asset, inner = "godot.zip", "Godot_linux"
+    release = zip_bytes({inner: b"editor " * 1000})
+    sums = f"{hashlib.sha512(release).hexdigest()}  {asset}\n".encode()
+    install = module["install_editor"]
+    install.__globals__["editor_asset"] = lambda: (asset, inner)
+    install.__globals__["fetch"] = lambda url, headers=None: (
+        sums if url.endswith("SHA512-SUMS.txt") else release
+    )
+    return module
+
+
+def test_setup_installs_an_executable_editor_and_leaves_no_staging(setup, tmp_path):
+    editor = setup["install_editor"](tmp_path)
+    assert editor == tmp_path / "Godot_linux"
+    assert editor.read_bytes() == b"editor " * 1000
+    assert editor.stat().st_mode & 0o111
+    assert [path.name for path in tmp_path.iterdir()] == ["Godot_linux"]
+
+
+def test_setup_interrupted_editor_install_leaves_no_editor(
+    setup, tmp_path, monkeypatch
+):
+    def interrupted(self, path):
+        (Path(path) / "Godot_linux").write_bytes(b"edi")
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(zipfile.ZipFile, "extractall", interrupted)
+    with pytest.raises(OSError):
+        setup["install_editor"](tmp_path)
+    assert list(tmp_path.iterdir()) == []
+    monkeypatch.undo()
+    assert setup["install_editor"](tmp_path).read_bytes() == b"editor " * 1000
+
+
+def test_setup_interrupted_template_install_leaves_no_template(
+    setup, tmp_path, monkeypatch
+):
+    names = (*setup["WEB_TEMPLATES"], "version.txt")
+    archive = zip_bytes({f"templates/{name}": name.encode() * 100 for name in names})
+    install = setup["install_web_templates"]
+    install.__globals__["templates_dir"] = lambda: tmp_path
+    install.__globals__["RangeFile"] = lambda url: io.BytesIO(archive)
+    write = Path.write_bytes
+
+    def interrupted(self, data):
+        if self.name != names[1]:
+            return write(self, data)
+        write(self, data[:10])
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(Path, "write_bytes", interrupted)
+    with pytest.raises(OSError):
+        install()
+    assert [path.name for path in tmp_path.iterdir()] == [names[0]]
+    monkeypatch.undo()
+    install()
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(names)
