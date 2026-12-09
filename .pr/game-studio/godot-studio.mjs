@@ -1,4 +1,4 @@
-import { chromium } from "/Users/VascoSchiavo/git/OpenHands/.claude/worktrees/apps-local-stack/node_modules/playwright/index.mjs";
+import { chromium } from "playwright";
 const [OUT, ID] = process.argv.slice(2);
 const ORIGIN = "http://localhost:8200";
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
