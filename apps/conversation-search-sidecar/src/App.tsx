@@ -38,7 +38,6 @@ function formatBytes(value: number): string {
   const index = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
   return `${(value / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`;
 }
-function plainExcerpt(value: string): string { return value.replace(/[<>]/g, "").replace(/\s+/g, " ").trim(); }
 
 export function conversationPath(conversationId: string, backendId?: string | null): string {
   const path = `/conversations/${encodeURIComponent(conversationId)}`;
@@ -165,7 +164,7 @@ function SearchView({ host, home, status, setStatus, navigate, signal }: { host:
       <div className="css-results-title"><strong>{results ? `${results.total.toLocaleString()} matches` : "Ready to search"}</strong>{results ? <span>{results.durationMs.toFixed(1)} ms · top {results.hits.length}</span> : <span>Run Index now from operations if this is your first visit.</span>}</div>
       {results?.hits.map((hit) => <article className="css-hit" key={hit.id}>
         <div><span className="css-role">{hit.role || "unknown"}</span><span>{hit.kind}</span>{hit.tool ? <span>{hit.tool}</span> : null}<time>{hit.timestamp ? new Date(hit.timestamp).toLocaleString() : "No timestamp"}</time></div>
-        <h2><ConversationLink host={host} conversationId={hit.conversationId} navigate={navigate}>{hit.title || hit.conversationId}</ConversationLink></h2><p>{plainExcerpt(hit.excerpt) || "Metadata-only indexed record"}</p><button type="button" className="css-inspect-hit" onClick={() => void inspect(hit.id)}>Inspect indexed event</button><code>{hit.sourcePath}</code>
+        <h2><ConversationLink host={host} conversationId={hit.conversationId} navigate={navigate}>{hit.title || hit.conversationId}</ConversationLink></h2><p>{hit.excerpt || "Metadata-only indexed record"}</p><button type="button" className="css-inspect-hit" onClick={() => void inspect(hit.id)}>Inspect indexed event</button><code>{hit.sourcePath}</code>
       </article>)}
       {results && results.hits.length === 0 ? <div className="css-empty"><span>⌕</span><h2>No indexed events matched.</h2><p>Try fewer filters, a broader phrase, or refresh the index.</p></div> : null}
     </section>

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -783,7 +784,7 @@ func searchIndex(home string, request Request) (SearchResponse, error) {
 	}
 	searchRequest := bleve.NewSearchRequestOptions(combined, limit, 0, false)
 	searchRequest.Fields = []string{"conversationId", "eventId", "title", "timestamp", "role", "kind", "tool", "sourcePath", "text", "summary"}
-	searchRequest.Highlight = bleve.NewHighlight()
+	searchRequest.Highlight = bleve.NewHighlightWithStyle("html")
 	started := time.Now()
 	result, err := index.Search(searchRequest)
 	if err != nil {
@@ -801,7 +802,9 @@ func searchIndex(home string, request Request) (SearchResponse, error) {
 		excerpt := ""
 		for _, name := range []string{"text", "summary", "title"} {
 			if fragments := item.Fragments[name]; len(fragments) > 0 {
-				excerpt = strings.Join(fragments, " … ")
+				// Bleve escapes the original text before inserting its own mark tags.
+				marked := strings.Join(fragments, " … ")
+				excerpt = html.UnescapeString(highlightMarkers.Replace(marked))
 				break
 			}
 		}
@@ -817,6 +820,8 @@ func searchIndex(home string, request Request) (SearchResponse, error) {
 	status := composeStatus(home, "command", discoverLocations(home), loadManifest(filepath.Join(filepath.Dir(indexPath), "sources.json")), documents, true)
 	return SearchResponse{Total: result.Total, DurationMS: float64(time.Since(started).Microseconds()) / 1000, Hits: hits, Status: status}, nil
 }
+
+var highlightMarkers = strings.NewReplacer("<mark>", "", "</mark>", "")
 
 func trimExcerpt(value string, limit int) string {
 	value = strings.Join(strings.Fields(value), " ")

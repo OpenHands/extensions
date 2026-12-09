@@ -202,7 +202,22 @@ if [ -x "$binary" ]; then
   [ "$artifact_version" = '${SIDECAR_VERSION}' ] && [ "$artifact_source" = '${SOURCE_SHA256}' ] && [ "$(cat "$app_dir/.runtime-version" 2>/dev/null)" = '${RUNTIME_VERSION}' ] && [ "$(sha_file "$binary")" = "$expected" ] || { printf 'native artifact verification failed; repair and stop before deletion\n' >&2; exit 1; }
   "$binary" rpc '${STOP_PAYLOAD}' >/dev/null 2>&1 || true
 fi
-python3 -c 'import pathlib,shutil; base=pathlib.Path.cwd().resolve(); oh=base/".openhands"; apps=oh/"apps"; target=apps/"conversation-search-sidecar"; any(item.is_symlink() for item in (oh,apps,target)) and (_ for _ in ()).throw(RuntimeError("unsafe symbolic-link deletion target")); target.resolve().is_relative_to(base) or (_ for _ in ()).throw(RuntimeError("unsafe deletion target")); shutil.rmtree(target) if target.exists() else None; print("CONVERSATION_SEARCH_DELETED")'`;
+python3 - <<'PYTHON'
+import os, pathlib, shutil, stat
+base = pathlib.Path.cwd().resolve()
+parent = base / ".openhands"
+apps = parent / "apps"
+target = apps / "conversation-search-sidecar"
+if any(path.is_symlink() for path in (parent, apps, target)) or not target.resolve().is_relative_to(base):
+    raise RuntimeError("unsafe deletion target")
+if target.exists():
+    # Go extracts modules into read-only directories. Restore directory permissions
+    # inside this verified App tree so the owning user can remove their contents.
+    for directory, _, _ in os.walk(target, followlinks=False):
+        os.chmod(directory, os.stat(directory).st_mode | stat.S_IWUSR)
+    shutil.rmtree(target)
+print("CONVERSATION_SEARCH_DELETED")
+PYTHON`;
 
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw new DOMException("The Agent Server request was cancelled.", "AbortError");
@@ -238,7 +253,11 @@ async function execute(host: CanvasHost, home: string, command: string, timeout:
   const stdout = typeof response?.stdout === "string" ? response.stdout : "";
   const stderr = typeof response?.stderr === "string" ? response.stderr.trim() : "";
   const exitCode = typeof response?.exit_code === "number" ? response.exit_code : -1;
-  if (exitCode !== 0) throw new Error(stderr || "The Agent Server command failed.");
+  if (exitCode !== 0) {
+    const envelope = nativeEnvelope(stdout);
+    const message = envelope?.ok === false && typeof envelope.error === "string" ? envelope.error : stderr;
+    throw new Error(message || "The Agent Server command failed.");
+  }
   return stdout;
 }
 
@@ -258,11 +277,17 @@ export async function probePrerequisites(host: CanvasHost, home: string, signal?
   return value;
 }
 
+function nativeEnvelope(stdout: string): NativeEnvelope | undefined {
+  try {
+    return JSON.parse(decodeUtf8Base64(taggedPayload(stdout, "CONVERSATION_SEARCH"))) as NativeEnvelope;
+  } catch {
+    return undefined;
+  }
+}
+
 function parseNative(stdout: string): NativeResponse {
-  const encoded = taggedPayload(stdout, "CONVERSATION_SEARCH");
-  let envelope: NativeEnvelope;
-  try { envelope = JSON.parse(decodeUtf8Base64(encoded)) as NativeEnvelope; }
-  catch { throw new Error("The native bridge returned malformed data."); }
+  const envelope = nativeEnvelope(stdout);
+  if (!envelope) throw new Error("The native bridge returned malformed data.");
   if (envelope.ok !== true) throw new Error(typeof envelope.error === "string" ? envelope.error : "The native bridge reported an unknown error.");
   if (!envelope.data || typeof envelope.data !== "object") throw new Error("The native bridge returned no structured result.");
   return envelope.data as NativeResponse;

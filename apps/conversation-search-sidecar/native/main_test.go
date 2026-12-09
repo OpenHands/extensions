@@ -163,6 +163,23 @@ func TestConversationDiscoveryDoesNotFollowNestedSymlinks(t *testing.T) {
 	}
 }
 
+func TestHighlightedExcerptPreservesConversationText(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".openhands", "conversations", "conv", "events", "event-00001-msg.json")
+	text := "please run deploy & test <b>now</b> <mark>literal</mark> &amp;"
+	writeJSON(t, path, event("msg", "2026-09-01T10:01:00Z", "user", text))
+	if _, err := syncIndex(home, false); err != nil {
+		t.Fatal(err)
+	}
+	result, err := searchIndex(home, Request{Query: "deploy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Hits) != 1 || result.Hits[0].Excerpt != text {
+		t.Fatalf("unexpected excerpt: %#v", result.Hits)
+	}
+}
+
 func TestIncrementalIndexRankingFiltersMalformedAndDeletion(t *testing.T) {
 	home := t.TempDir()
 	devRoot := filepath.Join(home, ".openhands", "dev_conversations")

@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   APP_SUBPATH,
@@ -76,9 +80,24 @@ describe("verified runtime lifecycle", () => {
     expect(STOP_COMMAND).not.toMatch(/\bkill\b/);
     expect(STOP_COMMAND).toContain("sha_file");
     expect(DELETE_COMMAND).toContain("app_dir='.openhands/apps/conversation-search-sidecar'");
-    expect(DELETE_COMMAND).toContain('target=apps/"conversation-search-sidecar"');
+    expect(DELETE_COMMAND).toContain('target = apps / "conversation-search-sidecar"');
     expect(DELETE_COMMAND).toContain("is_relative_to(base)");
     expect(DELETE_COMMAND).toContain("repair and stop before deletion");
+  });
+
+  it("deletes an existing read-only Go module cache as the App owner", () => {
+    const home = mkdtempSync(join(tmpdir(), "conversation-search-delete-"));
+    const cache = join(home, APP_SUBPATH, "build", "modcache", "example.org", "module@v1");
+    try {
+      mkdirSync(cache, { recursive: true });
+      writeFileSync(join(cache, "go.mod"), "module example.org/module", { mode: 0o444 });
+      chmodSync(cache, 0o555);
+      expect(execFileSync("/bin/sh", ["-c", DELETE_COMMAND], { cwd: home, encoding: "utf8" })).toContain("CONVERSATION_SEARCH_DELETED");
+      expect(existsSync(join(home, APP_SUBPATH))).toBe(false);
+    } finally {
+      if (existsSync(cache)) chmodSync(cache, 0o755);
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("repairs an unverifiable runtime from reviewed source before using the replacement CLI", async () => {
@@ -108,7 +127,7 @@ describe("structured companion CLI", () => {
   });
 
   it("surfaces native and transport failures", async () => {
-    await expect(runNative(hostWith(async () => ({ exit_code: 0, stdout: native(undefined, "index corrupt"), stderr: "" })), HOME, { action: "search", query: "x" }, "once")).rejects.toThrow("index corrupt");
+    await expect(runNative(hostWith(async () => ({ exit_code: 1, stdout: native(undefined, "index corrupt"), stderr: "" })), HOME, { action: "search", query: "x" }, "once")).rejects.toThrow("index corrupt");
     await expect(runNative(hostWith(async () => ({ exit_code: 2, stdout: "", stderr: "binary missing" })), HOME, { action: "status" }, "once")).rejects.toThrow("binary missing");
   });
 
