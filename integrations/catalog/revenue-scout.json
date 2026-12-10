@@ -1,0 +1,34 @@
+{
+  "id": "revenue-scout",
+  "name": "Revenue Scout",
+  "description": "Review vetted public buying conversations and original post evidence from Revenue Scout.",
+  "categories": [
+    "Sales"
+  ],
+  "appUrl": "https://revenuescout.ai/",
+  "docsUrl": "https://revenuescout.ai/product/agents",
+  "logoUrl": "https://revenuescout.ai/icon.png",
+  "keywords": [
+    "sales",
+    "prospecting",
+    "leads",
+    "social listening"
+  ],
+  "notes": "Use a Revenue Scout API key scoped to the intended brand and read permissions. The suggested connection is for reviewing saved leads and source evidence.",
+  "connectionOptions": [
+    {
+      "id": "api",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://revenuescout.ai/api/mcp"
+      },
+      "auth": {
+        "strategy": "bearer",
+        "credentialLabel": "Revenue Scout API key",
+        "credentialHelp": "Create a brand-scoped API key in Revenue Scout and grant leads:read and evidence:read.",
+        "credentialSecretName": "REVENUE_SCOUT_API_KEY"
+      }
+    }
+  ]
+}
