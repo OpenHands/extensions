@@ -18,6 +18,7 @@ def _reviews(
     sha="head-2",
     login="all-hands-bot",
     review_id=None,
+    state=None,
 ):
     return [
         {
@@ -25,6 +26,7 @@ def _reviews(
             "body": f"Review body\n\n{verdict}",
             "commit_id": sha,
             "submitted_at": submitted_at,
+            "state": state or ("APPROVED" if verdict == "✅ APPROVED" else "COMMENTED"),
             "user": {"login": login},
         }
     ]
@@ -383,6 +385,17 @@ def test_reviewer_event_hands_positive_review_to_maintainer(
         handoff.assert_called_once_with(run, pr, ["neubig", "VascoSch92"])
     assert all(call.args[0] != "DELETE" for call in run.gh.call_args_list)
     run.dispatcher.deliver.assert_not_called()
+
+
+def test_comment_text_cannot_complete_as_a_formal_approval(tmp_path, monkeypatch):
+    _module, run = _reviewer(tmp_path, monkeypatch)
+    pr = {"number": 2, "head": {"sha": "head-2"}, "user": {"login": "author"}}
+    run.gh_pages = lambda path: _reviews(state="COMMENTED")
+    run._annotate_llm_provenance = lambda *_args: None
+
+    assert not run._finish_completed_review(pr, None)
+    assert not run._has_current_head_review(2, "head-2")
+    assert run._reviewed_current_head_without_clarification(2, "head-2") is None
 
 
 def test_reviewer_delayed_submitted_event_completes_prior_request(
@@ -2757,6 +2770,31 @@ def test_the_rendered_config_reads_a_positive_max_new_per_run(tmp_path, monkeypa
     assert config["max_new_per_run"] == 3
 
 
+def test_reviewer_conversation_receives_only_its_configured_github_secret(
+    tmp_path, monkeypatch
+):
+    module = worker("github-pr-reviewer", tmp_path, monkeypatch)
+
+    assert module.workflow._build_secrets_payload(
+        "http://agent", "session-key", "GITHUB_REVIEWER_TOKEN"
+    ) == {
+        "GITHUB_REVIEWER_TOKEN": {
+            "kind": "LookupSecret",
+            "url": "/api/settings/secrets/GITHUB_REVIEWER_TOKEN",
+            "headers": {"X-Session-API-Key": "session-key"},
+        }
+    }
+
+
+def test_reviewer_secret_name_is_validated_before_forwarding(tmp_path, monkeypatch):
+    module = worker("github-pr-reviewer", tmp_path, monkeypatch)
+
+    with pytest.raises(ValueError, match="environment variable"):
+        module.workflow._build_secrets_payload(
+            "http://agent", "session-key", "../../GITHUB_DEVELOPER_TOKEN"
+        )
+
+
 def test_the_rendered_config_coerces_a_whole_number_string_max_new_per_run(
     tmp_path, monkeypatch
 ):
@@ -2777,6 +2815,19 @@ def test_the_rendered_config_coerces_a_whole_number_string_max_new_per_run(
 
     assert config["max_new_per_run"] == 2
     assert isinstance(config["max_new_per_run"], int)
+
+
+def test_the_rendered_config_keeps_reviewer_secret_name(tmp_path, monkeypatch):
+    module = worker("github-pr-reviewer", tmp_path, monkeypatch)
+    config_dir = tmp_path / "github-pr-reviewer"
+    config_dir.mkdir(exist_ok=True)
+    (config_dir / "config.json").write_text(
+        json.dumps({"github_token_secret": "CUSTOM_REVIEWER_TOKEN"})
+    )
+
+    assert module.workflow.load_config(config_dir)["github_token_secret"] == (
+        "CUSTOM_REVIEWER_TOKEN"
+    )
 
 
 @pytest.mark.parametrize("bad", [0, -1, True, 2.5, "three"])
@@ -2968,6 +3019,7 @@ def test_unrequested_scan_reconciles_a_completed_review_without_handoff(
                         "body": "Review body\n\n✅ APPROVED",
                         "commit_id": "head-5",
                         "submitted_at": "2026-01-02T00:00:00Z",
+                        "state": "APPROVED",
                         "user": {"login": "all-hands-bot"},
                     }
                 ],
@@ -3046,24 +3098,33 @@ def test_an_explicit_request_still_gets_its_managed_gate_comment(tmp_path, monke
     assert "<!-- openhands-review-gate:blocked:head-5 -->" in posted[0].args[2]["body"]
 
 
-def test_unrequested_scan_marks_a_self_authored_pr_for_the_comment_verdict(
-    tmp_path, monkeypatch
-):
-    """A bot-authored PR is told to use the non-approval verdict path.
-
-    GitHub ignores a self-review request, so the reviewer must publish the clean
-    review as a `COMMENT` event that keeps the approved verdict instead of being
-    skipped.
-    """
+def test_unrequested_scan_skips_a_self_authored_pr(tmp_path, monkeypatch, capsys):
+    """A self-authored PR is never sent down a fake approval path."""
     module, (one,) = _scan_reviewers(tmp_path, monkeypatch, ["owner/one"])
     _wire_scan(one, [_unrequested_pr(5, "head-5", author="all-hands-bot")], 101)
 
     _run_scan(module, [one])
 
-    assert one.dispatcher.seen == {"101:pr:5": "scan:owner/one:5:head-5"}
-    prompt = one.dispatcher.prompts[-1]
-    assert "authored by the configured reviewer account" in prompt
-    assert "keep the approved verdict" in prompt
+    assert one.dispatcher.seen == {}
+    assert "review-identity-conflict" in capsys.readouterr().out
+
+
+def test_explicit_self_authored_review_fails_with_identity_guidance(
+    tmp_path, monkeypatch, capsys
+):
+    _module, run = _reviewer(tmp_path, monkeypatch)
+    pr = _requested_pr()
+    pr["user"] = {"login": run.github_login}
+    pr["labels"] = [{"name": "openhands-review"}]
+    run.gh_pages = lambda path: [pr] if path.startswith("/pulls?") else []
+    run.gh = Mock(side_effect=[{"id": 99}, pr])
+
+    with pytest.raises(RuntimeError, match="Reviewer scan failed for PRs: #2"):
+        run.run()
+
+    output = capsys.readouterr()
+    assert "different GitHub user" in output.out + output.err
+    run.dispatcher.deliver.assert_not_called()
 
 
 # --------------------------------------------------------------------------- #

@@ -93,6 +93,7 @@ _CONFIG_TYPES: dict[str, type] = {
     "review_style_instructions": str,
     "repo_review_guide_path": str,
     "max_new_per_run": int,
+    "github_token_secret": str,
     "openhands_url": str,
 }
 
@@ -194,6 +195,9 @@ REVIEW_TONE = _CONFIG.get("review_tone", REVIEW_TONE)
 REVIEW_STYLE_INSTRUCTIONS = _CONFIG.get("review_style_instructions", REVIEW_STYLE_INSTRUCTIONS)
 REPO_REVIEW_GUIDE_PATH = _CONFIG.get("repo_review_guide_path", REPO_REVIEW_GUIDE_PATH)
 MAX_NEW_PER_RUN = _CONFIG.get("max_new_per_run", MAX_NEW_PER_RUN)
+GITHUB_TOKEN_SECRET = _CONFIG.get(
+    "github_token_secret", "GITHUB_REVIEWER_TOKEN"
+)
 DEFAULT_OPENHANDS_URL = _CONFIG.get("openhands_url", DEFAULT_OPENHANDS_URL)
 
 DONE_DEBOUNCE = 15
@@ -391,14 +395,14 @@ def save_state(repo: str, state: dict) -> None:
 
 def _resolve_github_token() -> str:
     try:
-        token = get_secret("GITHUB_PERSONAL_ACCESS_TOKEN")
+        token = get_secret(GITHUB_TOKEN_SECRET)
         if token:
             return token
     except Exception:
         pass
     raise RuntimeError(
-        "GITHUB_PERSONAL_ACCESS_TOKEN secret is not set. "
-        "Go to OpenHands Settings → Secrets and add your GitHub Personal Access Token."
+        f"{GITHUB_TOKEN_SECRET} secret is not set. "
+        "Add the dedicated Reviewer GitHub token in OpenHands Settings → Secrets."
     )
 
 
@@ -409,7 +413,7 @@ def _verify_token(token: str) -> None:
         user_data, _ = _github_request(token, "GET", "/user")
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
-            raise RuntimeError("GITHUB_PERSONAL_ACCESS_TOKEN is invalid or expired.") from exc
+            raise RuntimeError(f"{GITHUB_TOKEN_SECRET} is invalid or expired.") from exc
         raise RuntimeError(f"GitHub /user check failed: {exc.code}") from exc
 
     _AUTH_LOGIN = user_data.get("login", "")
@@ -487,6 +491,14 @@ def _published_reviews(token: str, repo: str, pr_number: int, head_sha: str) -> 
         and review.get("commit_id") == head_sha
         and review.get("state") in {"COMMENTED", "APPROVED", "CHANGES_REQUESTED"}
     ]
+
+
+def _claims_approval_without_github_approval(review: dict) -> bool:
+    """A verdict in a COMMENTED body is not a GitHub approval."""
+    return (
+        _without_llm_provenance(review.get("body") or "").rstrip().endswith("✅ APPROVED")
+        and (review.get("state") or "").upper() != "APPROVED"
+    )
 
 
 # ── Repository checkout ───────────────────────────────────────────────────────
@@ -682,32 +694,19 @@ def _get_mcp_config(agent_url: str, api_key: str) -> dict | None:
     return None
 
 
-def _list_secret_names(agent_url: str, api_key: str) -> list[dict]:
-    try:
-        result = _oh_request(agent_url, api_key, "GET", "/api/settings/secrets")
-        return result.get("secrets", [])
-    except Exception as exc:
-        print(f"Warning: could not list secrets: {exc}")
-        return []
-
-
-def _build_secrets_payload(agent_url: str, api_key: str) -> dict:
-    secrets = {}
-    for secret in _list_secret_names(agent_url, api_key):
-        name = secret.get("name", "")
-        if not name:
-            continue
-        lookup: dict = {
-            "kind": "LookupSecret",
-            "url": f"/api/settings/secrets/{name}",
-        }
-        if api_key:
-            lookup["headers"] = {"X-Session-API-Key": api_key}
-        desc = secret.get("description")
-        if desc:
-            lookup["description"] = desc
-        secrets[name] = lookup
-    return secrets
+def _build_secrets_payload(
+    agent_url: str, api_key: str, github_token_secret: str
+) -> dict:
+    """Forward only the configured Reviewer token to its delegated conversation."""
+    if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", github_token_secret):
+        raise ValueError("Expected the environment variable containing the GitHub token")
+    lookup: dict = {
+        "kind": "LookupSecret",
+        "url": f"/api/settings/secrets/{github_token_secret}",
+    }
+    if api_key:
+        lookup["headers"] = {"X-Session-API-Key": api_key}
+    return {github_token_secret: lookup}
 
 
 def create_conversation(
@@ -717,6 +716,7 @@ def create_conversation(
     workspace_dir: Path,
     agent: dict | None = None,
     conversation_id: str | None = None,
+    github_token_secret: str = GITHUB_TOKEN_SECRET,
 ) -> str:
     payload: dict = {
         "workspace": {"working_dir": str(workspace_dir)},
@@ -726,7 +726,7 @@ def create_conversation(
     if conversation_id:
         # Chosen by the caller so the prompt can name it before it exists.
         payload["conversation_id"] = conversation_id
-    secrets = _build_secrets_payload(agent_url, api_key)
+    secrets = _build_secrets_payload(agent_url, api_key, github_token_secret)
     if secrets:
         payload["secrets"] = secrets
     mcp_config = _get_mcp_config(agent_url, api_key)
@@ -870,7 +870,7 @@ def _build_review_prompt(
     repo_review_guide: str | None = None,
     *,
     workspace_instructions: str | None = None,
-    github_token_secret: str = "GITHUB_PERSONAL_ACCESS_TOKEN",
+    github_token_secret: str = "GITHUB_REVIEWER_TOKEN",
     trigger_description: str | None = None,
     conversation_id: str | None = None,
     untrusted_head: bool = False,
@@ -1029,8 +1029,8 @@ def _build_review_prompt(
         "   Only create inline comments for actionable findings; do not open praise or nitpick threads.\n"
         "9. If a finding cannot be attached to a changed line, put it in the review body instead. "
         "If the API rejects the inline positions, retry with every finding in the body and no `comments` array. "
-        "If GitHub forbids the configured bot from approving its own PR, retry the clean review with "
-        "`event: COMMENT` and keep the approved verdict.\n"
+        "If GitHub rejects `event: APPROVE`, do not retry it as `event: COMMENT` or describe a comment as approval; "
+        "report that no formal review was published.\n"
         "10. Begin the review body with this disclosure: "
         f"`_This review was posted by an AI agent (OpenHands)._`{run_marker}\n"
         "11. Separate code correctness from merge readiness. Never end with APPROVED while "
@@ -1042,8 +1042,7 @@ def _build_review_prompt(
         "disclosure and the verdict.\n"
         f"\nReview instructions:\n{tone}{extra}{guide_section}\n\n"
         "After GitHub accepts the review, output exactly `GITHUB_REVIEW_POSTED`. "
-        "If publishing still fails after the fallback in step 9, output the complete review text "
-        "so it can be posted as a comment instead."
+        "If publishing fails, report the failure and do not present the review body as a substitute for a GitHub review."
     )
 
 
@@ -1058,6 +1057,16 @@ def _process_review_request(
     reviews: dict,
     persist: Callable[[], None],
 ) -> str | None:
+    author = ((pr.get("user") or {}).get("login") or "").strip()
+    reviewer = (_AUTH_LOGIN or "").strip()
+    if author and reviewer and author.casefold() == reviewer.casefold():
+        print(
+            f"  Cannot review PR #{pr['number']} formally: the Reviewer credential "
+            f"authenticates as @{reviewer}, the PR author. Configure a token for "
+            "a different GitHub user, such as a dedicated bot account; the "
+            "trigger remains pending."
+        )
+        return None
     number = pr["number"]
     head_sha = _head_sha(pr)
     label_event_id = label_event["id"]
@@ -1111,6 +1120,7 @@ def _process_review_request(
             workspace_dir,
             agent=agent,
             conversation_id=conv_id,
+            github_token_secret=GITHUB_TOKEN_SECRET,
         )
     except Exception as exc:
         # The claim is dropped so the next poll retries this label event. The
@@ -1237,22 +1247,46 @@ def _check_conversation_completion(
         except Exception as exc:
             print(f"  Warning: could not verify or complete review provenance for PR #{pr_number}: {exc}")
             return
-        if reviews:
+        misrepresented = [
+            review
+            for review in reviews
+            if _claims_approval_without_github_approval(review)
+        ]
+        if misrepresented:
+            print(
+                f"  PR #{pr_number}: GitHub recorded COMMENTED, not APPROVED; "
+                "the review body does not count as a formal approval"
+            )
+            notice = (
+                "⚠️ **OpenHands could not confirm a formal GitHub approval.** "
+                "GitHub recorded the review as a comment, so no approval was "
+                "recorded. Check the Reviewer identity and request another review."
+            )
+            posted = _post_github_comment(
+                github_token,
+                repo,
+                pr_number,
+                _with_llm_provenance(
+                    _with_ai_disclosure(notice), llm_profile, llm_model
+                ),
+            )
+            if not posted:
+                return
+        elif reviews:
             print(
                 f"  PR #{pr_number}: review confirmed on GitHub at {reviewed_sha[:12]}"
                 + ("" if own else "; none carries this conversation's marker, so none was annotated")
             )
         else:
-            if final.strip() == "GITHUB_REVIEW_POSTED":
-                final = ""
             posted = _post_github_comment(
                 github_token,
                 repo,
                 pr_number,
                 _with_llm_provenance(
                     _with_ai_disclosure(
-                        final
-                        or f"✅ **OpenHands completed the review for commit `{reviewed_sha[:12]}`.** No review text was produced."
+                        "⚠️ **OpenHands could not confirm a GitHub pull request review.** "
+                        "No formal approval was recorded. Check the Reviewer identity "
+                        "and the conversation before requesting another review."
                     ),
                     llm_profile,
                     llm_model,
@@ -1260,7 +1294,7 @@ def _check_conversation_completion(
             )
             if not posted:
                 return
-            print(f"  PR #{pr_number}: no review found on GitHub; posted the result as a comment")
+            print(f"  PR #{pr_number}: no review found on GitHub; posted a publication-failure notice")
 
     rec["status"] = "closed"
     rec["completed_at"] = time.time()

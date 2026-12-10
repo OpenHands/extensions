@@ -351,6 +351,25 @@ class TestClaimBeforeReview(_CheckoutTestCase):
         self.assertEqual(rec["llm_model"], "review-model")
         self.assertEqual(self.snapshots[-1][main._review_key(7, 4242)]["status"], "active")
 
+    def test_self_authored_pr_is_rejected_before_claiming_or_starting(self):
+        pr = {**self.PR, "user": {"login": "reviewer-bot"}}
+        with (
+            patch.object(main, "_AUTH_LOGIN", "reviewer-bot"),
+            patch.object(main, "_prepare_repository") as prepare,
+            patch.object(main, "create_conversation") as create,
+            patch("builtins.print") as output,
+        ):
+            result = main._process_review_request(
+                "token", "http://agent", "key", "http://oh", "owner/repo",
+                pr, self.EVENT, self.reviews, self._persist,
+            )
+
+        self.assertIsNone(result)
+        self.assertEqual(self.reviews, {})
+        prepare.assert_not_called()
+        create.assert_not_called()
+        self.assertIn("different GitHub user", str(output.call_args))
+
     def test_a_failed_start_releases_the_claim_so_the_next_poll_retries(self):
         def boom(*_args, **_kwargs):
             raise RuntimeError("archive unavailable")
@@ -619,7 +638,8 @@ class TestRepoReviewGuide(unittest.TestCase):
         self.assertIn("native GitHub review is the only result channel", prompt)
         self.assertIn("Do not create commit statuses or Checks", prompt)
         self.assertIn("Do not add speculative or out-of-scope notes", prompt)
-        self.assertIn("forbids the configured bot from approving its own PR", prompt)
+        self.assertIn("report that no formal review was published", prompt)
+        self.assertNotIn("retry the clean review with `event: COMMENT`", prompt)
 
     def test_prompt_requires_live_ui_evidence_before_approval(self):
         prompt = main._build_review_prompt(
@@ -735,7 +755,7 @@ class TestLlmProvenance(unittest.TestCase):
         self.assertIn("FACTORY_GITHUB_REVIEWER_TOKEN", prompt)
         self.assertNotIn("The workspace is already the repository root", prompt)
 
-    def test_fallback_comment_includes_llm_provenance(self):
+    def test_publication_failure_comment_does_not_misrepresent_review_text(self):
         rec = {
             "conversation_id": "conv-1",
             "pr_number": 42,
@@ -763,11 +783,48 @@ class TestLlmProvenance(unittest.TestCase):
             )
 
         body = post_comment.call_args.args[3]
-        self.assertIn("Review body", body)
+        self.assertNotIn("Review body", body)
+        self.assertIn("approval was recorded", body.lower())
         self.assertIn(
             "LLM profile: `review-profile` · Model: `anthropic/claude-sonnet-4-6`",
             body,
         )
+
+    def test_comment_with_approved_verdict_is_not_reported_as_approval(self):
+        rec = {
+            "conversation_id": "conv-1",
+            "pr_number": 42,
+            "head_sha": "0123456789abcdef",
+            "last_activity": 0.0,
+            "llm_profile": "review-profile",
+            "llm_model": "review-model",
+        }
+        review = {
+            "id": 9,
+            "state": "COMMENTED",
+            "body": "Review body\n\n✅ APPROVED",
+            "commit_id": rec["head_sha"],
+            "user": {"login": "reviewer-bot"},
+        }
+        with (
+            patch.object(main.time, "time", return_value=100.0),
+            patch.object(main, "conversation_status", return_value="finished"),
+            patch.object(main, "conversation_final_response", return_value="GITHUB_REVIEW_POSTED"),
+            patch.object(main, "_published_reviews", return_value=[review]),
+            patch.object(main, "_post_github_comment") as post_comment,
+        ):
+            main._check_conversation_completion(
+                rec,
+                {42: {"head": {"sha": rec["head_sha"]}}},
+                "token",
+                "http://agent",
+                "key",
+                "owner/repo",
+            )
+
+        body = post_comment.call_args.args[3]
+        self.assertIn("approval was recorded", body.lower())
+        self.assertNotIn("✅ APPROVED", body)
 
 
 

@@ -33,7 +33,7 @@ a copy pasted at dispatch would already be stale, and it would stop where the
 issue's own text stops.
 
 Reading that needs credentials, so the conversation is handed exactly one secret,
-`GITHUB_PERSONAL_ACCESS_TOKEN`, and none of the deployment's MCP servers.
+`GITHUB_DEVELOPER_TOKEN`, and none of the deployment's MCP servers.
 `AGENT_SECRET_NAMES` is an allow-list, so the rest of the secret store stays out
 of reach of a conversation whose instructions came from an issue. Set it to `[]`
 for public repositories if you would rather it held nothing.
@@ -43,7 +43,7 @@ appears as soon as the agent stops instead of waiting for the next poll. The
 script verifies that on GitHub rather than trusting the agent's word, and opens
 the pull request itself when the agent did not - a failed push or a dead
 conversation never loses the work. `origin` carries no credential, so each GitHub
-command has to name `GITHUB_PERSONAL_ACCESS_TOKEN`, which the SDK injects only
+command has to name `GITHUB_DEVELOPER_TOKEN`, which the SDK injects only
 into a command that mentions it and masks in the output.
 
 ## Two setup paths
@@ -57,12 +57,18 @@ tarball the automation service runs on a cron, not a prompt handed to an agent.
 
 ## Prerequisites
 
-Set `GITHUB_PERSONAL_ACCESS_TOKEN` in OpenHands Settings -> Secrets. The token
+Set `GITHUB_DEVELOPER_TOKEN` in OpenHands Settings -> Secrets. The token
 must be able to read the repositories, read and write issues (for the progress
 comments), **write contents** (to push the branch), **write pull requests**, and
 carry the **`workflow` scope** - an issue asking for a CI change makes the agent
 touch `.github/workflows/`, and GitHub rejects the entire push from a token
 without it.
+
+Developer uses this explicit token secret in Cloud and Enterprise too; it does
+not fall back to the connected GitHub account. Reviewer uses the separate
+`GITHUB_REVIEWER_TOKEN`. The GitHub actors behind those tokens must differ for
+formal approvals. A dedicated bot account is sufficient; a second human is not
+required. Reviewer verifies its authenticated login against each PR author.
 
 The automation runtime must have `git` available; the script clones, commits, and
 pushes with it.

@@ -173,15 +173,15 @@ def test_only_the_github_token_is_forwarded_by_default(main, monkeypatch):
         main,
         "_list_secret_names",
         lambda agent_url, api_key: [
-            {"name": "GITHUB_PERSONAL_ACCESS_TOKEN"},
+            {"name": "GITHUB_DEVELOPER_TOKEN"},
             {"name": "NPM_TOKEN"},
             {"name": "AWS_SECRET_ACCESS_KEY"},
         ],
     )
 
-    assert main.AGENT_SECRET_NAMES == ["GITHUB_PERSONAL_ACCESS_TOKEN"]
+    assert main.AGENT_SECRET_NAMES == ["GITHUB_DEVELOPER_TOKEN"]
     assert list(main._build_secrets_payload("http://agent", "key")) == [
-        "GITHUB_PERSONAL_ACCESS_TOKEN"
+        "GITHUB_DEVELOPER_TOKEN"
     ]
 
 
@@ -192,7 +192,7 @@ def test_an_empty_allow_list_forwards_nothing(main, monkeypatch):
     def fake_list(agent_url, api_key):
         nonlocal called
         called = True
-        return [{"name": "GITHUB_PERSONAL_ACCESS_TOKEN"}]
+        return [{"name": "GITHUB_DEVELOPER_TOKEN"}]
 
     monkeypatch.setattr(main, "_list_secret_names", fake_list)
 
@@ -206,7 +206,7 @@ def test_only_declared_secrets_are_forwarded(main, monkeypatch):
         main,
         "_list_secret_names",
         lambda agent_url, api_key: [
-            {"name": "GITHUB_PERSONAL_ACCESS_TOKEN"},
+            {"name": "GITHUB_DEVELOPER_TOKEN"},
             {"name": "NPM_TOKEN"},
         ],
     )
@@ -460,7 +460,7 @@ def test_the_prompt_names_the_issue_and_sends_the_agent_to_read_it(main):
     assert "https://github.com/owner/repo/issues/42" in prompt
     assert "gh issue view 42 --repo owner/repo --comments" in prompt
     assert "/repos/owner/repo/issues/42/comments" in prompt
-    assert "GITHUB_PERSONAL_ACCESS_TOKEN" in prompt
+    assert "GITHUB_DEVELOPER_TOKEN" in prompt
 
 
 def test_the_prompt_does_not_embed_the_issue_text(main):
@@ -473,7 +473,7 @@ def test_the_prompt_tells_the_agent_to_push_and_open_the_pull_request(main):
     """The pull request should appear when the agent stops, not on the next poll."""
     prompt = _prompt(main)
 
-    assert "git push" in prompt and "x-access-token:$GITHUB_PERSONAL_ACCESS_TOKEN" in prompt
+    assert "git push" in prompt and "x-access-token:$GITHUB_DEVELOPER_TOKEN" in prompt
     assert "HEAD:refs/heads/openhands/issue-42" in prompt
     assert "gh pr create --repo owner/repo --base main --head openhands/issue-42" in prompt
     assert "--draft" in prompt

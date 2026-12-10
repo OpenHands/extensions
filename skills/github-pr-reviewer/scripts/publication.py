@@ -10,7 +10,7 @@ from agent_conversation import ReviewCoordination
 FIELDS = {"head_sha", "code_assessment", "merge_readiness", "summary", "findings", "evidence"}
 
 
-def review_payload(raw, head, self_author, marker):
+def review_payload(raw, head, marker):
     artifact = json.loads(raw)
     if not isinstance(artifact, dict) or set(artifact) != FIELDS:
         raise ValueError("Expected exactly the structured review fields")
@@ -36,7 +36,7 @@ def review_payload(raw, head, self_author, marker):
     if readiness == "ready" and assessment != "clean":
         raise ValueError("Only clean code can be merge ready")
     approved = assessment == "clean" and readiness == "ready"
-    event = "APPROVE" if approved and not self_author else "COMMENT"
+    event = "APPROVE" if approved else "COMMENT"
     verdict = "✅ APPROVED" if approved else (
         "🔄 CHANGES REQUESTED" if assessment == "material_findings" else "⏸ INCONCLUSIVE"
     )
@@ -113,6 +113,15 @@ class StructuredReviews:
 
     def advance(self, pr, generation="initial", start=False, *, explicit=False, label=None, trigger=None):
         run = self.run
+        author = ((pr.get("user") or {}).get("login") or "").strip()
+        reviewer = (run.github_login or "").strip()
+        if author and reviewer and author.casefold() == reviewer.casefold():
+            raise ValueError(
+                f"GitHub cannot record an approval for PR #{pr['number']} because "
+                f"the Reviewer credential authenticates as @{reviewer}, the PR "
+                "author. Configure Reviewer with a token for a different GitHub "
+                "user, such as a dedicated bot account."
+            )
         subject = f"{run.repository.lower()}:pr:{pr['number']}:{run.github_login.lower()}"
         lease = self.store.claim(subject, existing_only=not start)
         if lease is None:
@@ -154,7 +163,7 @@ class StructuredReviews:
                 return result
             marker = f"<!-- openhands-review-work:{current} -->"
             try:
-                payload = review_payload(raw, head, (pr.get("user") or {}).get("login", "").lower() == run.github_login.lower(), marker)
+                payload = review_payload(raw, head, marker)
             except (ValueError, TypeError) as exc:
                 lease.save(status="invalid", error=str(exc), retired=list(dict.fromkeys([*record.get("retired", []), current])))
                 raise

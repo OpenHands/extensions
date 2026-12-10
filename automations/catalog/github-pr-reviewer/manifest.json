@@ -1,6 +1,6 @@
 {
   "id": "github-pr-reviewer",
-  "version": "1.11.4",
+  "version": "1.11.5",
   "name": "GitHub code review",
   "category": "Code review",
   "description": "An agent reviews the open pull requests that need it and posts the review on GitHub.",
@@ -8,7 +8,7 @@
   "requires": {
     "integrations": {
       "github": {
-        "message": "Reads the pull requests that need review and posts the review. The scheduled worker reads your GitHub token from a saved secret, GITHUB_PERSONAL_ACCESS_TOKEN by default. On OpenHands Cloud and Enterprise, if that secret is not saved, it uses the GitHub account you signed in with or connected under Settings > Integrations."
+        "message": "Reads the pull requests that need review and posts the review. Configure the explicit Reviewer token secret GITHUB_REVIEWER_TOKEN for a GitHub identity distinct from the PR author and Developer. This automation does not fall back to the connected GitHub account."
       }
     },
     "features": [
@@ -84,7 +84,7 @@
         "triggerReviewer": {
           "type": "text",
           "label": "Requested reviewer",
-          "help": "GitHub login whose review request starts an event-driven review. The review is published by the account whose token the automation uses, so on OpenHands Cloud and Enterprise set this to the connected account's login.",
+          "help": "GitHub login whose review request starts an event-driven review. Set this to the login returned by GET /user for GITHUB_REVIEWER_TOKEN.",
           "default": "all-hands-bot",
           "required": true,
           "constraints": {
@@ -133,14 +133,14 @@
         "githubTokenSecret": {
           "type": "text",
           "label": "GitHub token secret",
-          "help": "Name of the secret holding the GitHub token. On OpenHands Cloud and Enterprise, leave the default when GitHub is connected under Settings > Integrations: no saved secret is needed, the connected account's token is used, and the review is published by that account. On a local Agent Canvas this is the secret the GitHub integration saved; include it in the selected profile so the delegated agent can use GitHub.",
-          "default": "GITHUB_PERSONAL_ACCESS_TOKEN",
+          "help": "Name of the explicit Reviewer GitHub token secret. It must resolve to an account different from each PR author; this automation does not fall back to the connected account.",
+          "default": "GITHUB_REVIEWER_TOKEN",
           "required": true
         }
       }
     },
     "bundle": {
-      "version": "1.11.4",
+      "version": "1.11.5",
       "entrypoint": ".venv/bin/python worker.py",
       "setupScript": "setup.sh",
       "timeout": 300,
@@ -161,7 +161,8 @@
         "max_new_per_run": "{{form.maxNewPerRun}}",
         "review_tone": "{{form.reviewTone}}",
         "maintainers": "{{form.maintainers}}",
-        "github_token_secret": "{{form.githubTokenSecret}}"
+        "github_token_secret": "{{form.githubTokenSecret}}",
+        "require_explicit_github_token": true
       }
     },
     "filter": "contains({{form.repositories}}, repository.full_name) && contains(keys(@), 'pull_request') && ((action == 'review_requested' && requested_reviewer.login == '{{form.triggerReviewer}}') || (action == 'submitted' && contains(keys(@), 'review') && review.user.login == '{{form.triggerReviewer}}'))",

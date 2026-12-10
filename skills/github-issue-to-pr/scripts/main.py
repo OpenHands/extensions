@@ -59,7 +59,7 @@ MAX_NEW_PER_RUN = 3
 # attached, so this is the one credential a prompt injected through an issue
 # can reach. Add another name only when the repository's own build needs it,
 # such as a package registry token.
-AGENT_SECRET_NAMES: list[str] = ["GITHUB_PERSONAL_ACCESS_TOKEN"]
+AGENT_SECRET_NAMES: list[str] = ["GITHUB_DEVELOPER_TOKEN"]
 DEFAULT_OPENHANDS_URL = "http://localhost:8000"
 
 COMMIT_AUTHOR_NAME = "OpenHands"
@@ -77,6 +77,7 @@ _CONFIG_TYPES: dict[str, type] = {
     "pull_request_mode": str,
     "max_new_per_run": int,
     "agent_secret_names": list,
+    "github_token_secret": str,
     "openhands_url": str,
 }
 
@@ -180,6 +181,9 @@ if "pull_request_mode" in _CONFIG:
     DRAFT_PULL_REQUEST = _PULL_REQUEST_MODES[_CONFIG["pull_request_mode"]]
 MAX_NEW_PER_RUN = _CONFIG.get("max_new_per_run", MAX_NEW_PER_RUN)
 AGENT_SECRET_NAMES = _CONFIG.get("agent_secret_names", AGENT_SECRET_NAMES)
+GITHUB_TOKEN_SECRET = _CONFIG.get(
+    "github_token_secret", "GITHUB_DEVELOPER_TOKEN"
+)
 DEFAULT_OPENHANDS_URL = _CONFIG.get("openhands_url", DEFAULT_OPENHANDS_URL)
 
 DONE_DEBOUNCE = 15
@@ -362,14 +366,14 @@ def save_state(repo: str, state: dict) -> None:
 
 def _resolve_github_token() -> str:
     try:
-        token = get_secret("GITHUB_PERSONAL_ACCESS_TOKEN")
+        token = get_secret(GITHUB_TOKEN_SECRET)
         if token:
             return token
     except Exception:
         pass
     raise RuntimeError(
-        "GITHUB_PERSONAL_ACCESS_TOKEN secret is not set. "
-        "Go to OpenHands Settings → Secrets and add your GitHub Personal Access Token."
+        f"{GITHUB_TOKEN_SECRET} secret is not set. "
+        "Add the explicit Developer GitHub token in OpenHands Settings → Secrets."
     )
 
 
@@ -379,9 +383,7 @@ def _verify_token(token: str) -> None:
         user_data, _ = _github_request(token, "GET", "/user")
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
-            raise RuntimeError(
-                "GITHUB_PERSONAL_ACCESS_TOKEN is invalid or expired."
-            ) from exc
+            raise RuntimeError(f"{GITHUB_TOKEN_SECRET} is invalid or expired.") from exc
         raise RuntimeError(f"GitHub /user check failed: {exc.code}") from exc
 
     print(f"Authenticated as GitHub user: {user_data.get('login') or '?'}")
@@ -837,7 +839,7 @@ def _build_implementation_prompt(
     base_sha: str,
     *,
     workspace_instructions: str | None = None,
-    github_token_secret: str = "GITHUB_PERSONAL_ACCESS_TOKEN",
+    github_token_secret: str = "GITHUB_DEVELOPER_TOKEN",
 ) -> str:
     """Name the issue and let the agent gather the rest.
 
@@ -976,7 +978,13 @@ def _start_task(
             github_token, repo, number, label_event_id, base_branch, branch
         )
         prompt = _build_implementation_prompt(
-            repo, issue, label_event, branch, base_branch, base_sha
+            repo,
+            issue,
+            label_event,
+            branch,
+            base_branch,
+            base_sha,
+            github_token_secret=GITHUB_TOKEN_SECRET,
         )
         conv_id = create_conversation(agent_url, api_key, prompt, workspace_dir)
     except Exception as exc:

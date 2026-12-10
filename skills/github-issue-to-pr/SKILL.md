@@ -33,7 +33,7 @@ description, the discussion, and whatever they link to itself, so nothing in the
 prompt goes stale between dispatch and the moment the agent reads it.
 
 That needs read access, so the conversation is handed exactly one secret,
-`GITHUB_PERSONAL_ACCESS_TOKEN`, and no MCP servers. `AGENT_SECRET_NAMES` stays an
+`GITHUB_DEVELOPER_TOKEN`, and no MCP servers. `AGENT_SECRET_NAMES` stays an
 allow-list: the rest of the deployment's secret store is not reachable from a
 conversation whose instructions came from an issue.
 
@@ -42,7 +42,7 @@ pull request, so the pull request appears when the agent stops rather than on th
 next poll. The script does not trust that it happened - when the conversation
 ends it asks GitHub whether the pull request exists, and opens it itself when it
 does not. `origin` still carries no credential, so every GitHub command the agent
-runs has to name `GITHUB_PERSONAL_ACCESS_TOKEN`; the SDK only puts a secret in the
+runs has to name `GITHUB_DEVELOPER_TOKEN`; the SDK only puts a secret in the
 environment of a command that mentions it, and masks it in the output.
 
 ---
@@ -60,8 +60,8 @@ Verify that the following secret is set in **OpenHands Settings -> Secrets**:
 
 | Secret name | Token type | Minimum permissions |
 |---|---|---|
-| `GITHUB_PERSONAL_ACCESS_TOKEN` | Classic PAT | `repo`, plus `workflow` |
-| `GITHUB_PERSONAL_ACCESS_TOKEN` | Fine-grained PAT | Contents: **Read and write**, Metadata: Read, Issues: **Read and write**, Pull requests: **Read and write**, Workflows: **Read and write** |
+| `GITHUB_DEVELOPER_TOKEN` | Classic PAT | `repo`, plus `workflow` |
+| `GITHUB_DEVELOPER_TOKEN` | Fine-grained PAT | Contents: **Read and write**, Metadata: Read, Issues: **Read and write**, Pull requests: **Read and write**, Workflows: **Read and write** |
 
 The workflow scope is not optional in practice. An issue asking for a CI change
 is a normal issue, and GitHub rejects the whole push when a token without it
@@ -75,10 +75,16 @@ happily and then fail at the point of pushing.
 
 When several repositories are monitored, the token must cover all of them.
 
+The catalog automation uses `GITHUB_DEVELOPER_TOKEN` explicitly on Cloud and
+Enterprise and does not fall back to the connected GitHub account. Configure
+Reviewer with the separate `GITHUB_REVIEWER_TOKEN`. Their GitHub actors must
+differ for formal approvals. A dedicated bot account is sufficient; a second
+human is not required.
+
 Check with:
 ```bash
 curl -s https://api.github.com/user \
-  -H "Authorization: Bearer $GITHUB_PERSONAL_ACCESS_TOKEN" \
+  -H "Authorization: Bearer $GITHUB_DEVELOPER_TOKEN" \
   | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('login') or d.get('message'))"
 ```
 
@@ -90,11 +96,11 @@ If the token is missing or invalid, inform the user and stop.
 
 Follow these steps in order.
 
-### Step 1 - Verify `GITHUB_PERSONAL_ACCESS_TOKEN`
+### Step 1 - Verify `GITHUB_DEVELOPER_TOKEN`
 
 Run the `curl` check above.
 
-- If absent: *"GITHUB_PERSONAL_ACCESS_TOKEN is not set. Please add it in
+- If absent: *"GITHUB_DEVELOPER_TOKEN is not set. Please add it in
   OpenHands Settings -> Secrets."* Stop.
 - If the API returns `{"message": "Bad credentials"}`: tell the user the token is
   invalid and ask them to update it. Stop.
@@ -108,7 +114,7 @@ serve them all from one automation.)"*
 Validate access to **each** repository, and confirm the token can push:
 ```bash
 curl -s "https://api.github.com/repos/{owner}/{repo}" \
-  -H "Authorization: Bearer $GITHUB_PERSONAL_ACCESS_TOKEN" \
+  -H "Authorization: Bearer $GITHUB_DEVELOPER_TOKEN" \
   | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
@@ -173,13 +179,13 @@ Record as `CRON_SCHEDULE`.
 
 ### Step 7 - Confirm the secret scope
 
-The agent is handed `GITHUB_PERSONAL_ACCESS_TOKEN`, because it reads the issue and
+The agent is handed `GITHUB_DEVELOPER_TOKEN`, because it reads the issue and
 its discussion itself. Ask: *"Beyond the GitHub token, does the repository's build
 need a secret of its own - a package registry token, for example? (Press Enter for
 none.)"*
 
 Record the answers appended to the default, as
-`AGENT_SECRET_NAMES = ["GITHUB_PERSONAL_ACCESS_TOKEN", "NAME", ...]`.
+`AGENT_SECRET_NAMES = ["GITHUB_DEVELOPER_TOKEN", "NAME", ...]`.
 
 Keep it an allow-list. Forwarding the whole secret store would put every
 credential in the deployment behind a prompt written by whoever opened the issue.
@@ -302,7 +308,7 @@ Tell the user:
 
 Each cron run executes `main.py`, which loads `config.json` if the catalog
 shipped one, checks that `git` is available, resolves and validates
-`GITHUB_PERSONAL_ACCESS_TOKEN` once, then processes every repository in `REPOS`
+`GITHUB_DEVELOPER_TOKEN` once, then processes every repository in `REPOS`
 independently. One repository failing does not stop the
 others; the run fails only if every repository fails.
 
@@ -375,7 +381,7 @@ The completion callback fires once for the whole run.
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Nothing is ever queued | Trigger label not present, or applied to a pull request rather than an issue | Apply the configured label to an issue |
-| "Bad credentials" in run logs | Token expired | Rotate and update `GITHUB_PERSONAL_ACCESS_TOKEN` |
+| "Bad credentials" in run logs | Token expired | Rotate and update `GITHUB_DEVELOPER_TOKEN` |
 | "The token cannot push to ..." | Token lacks Contents: write on that repository | Issue a token with write access, or drop the repository from `REPOS` |
 | Push rejected: "refusing to allow a Personal Access Token to create or update workflow" | The change touches `.github/workflows/` and the token has no `workflow` scope | Add the scope to the token; the next poll retries the same branch and opens the pull request |
 | 404 on repo access | Repo name wrong or no access | Re-check the entry in `REPOS` and the token's permissions |

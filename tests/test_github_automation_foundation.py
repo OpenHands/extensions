@@ -1,10 +1,13 @@
 """Contracts for the shared GitHub automation foundation."""
 
 import json
+from pathlib import Path
 from urllib.error import HTTPError
 
 import github_client
 import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_repository_failures_keep_safe_context_and_continue(
@@ -81,6 +84,97 @@ def test_safe_error_summary_redacts_secret_patterns():
 
     for secret in ("abc123", "hook-value", "password", "eyJhbGciOiJIUzI1NiJ9"):
         assert secret not in summary
+
+
+def test_role_automations_use_distinct_explicit_github_secrets():
+    expected = {
+        "github-issue-to-pr": "GITHUB_DEVELOPER_TOKEN",
+        "github-pr-reviewer": "GITHUB_REVIEWER_TOKEN",
+    }
+    for automation, secret_name in expected.items():
+        manifest = json.loads(
+            (ROOT / "automations/catalog" / automation / "manifest.json").read_text()
+        )
+        form = manifest["setup"]["form"]["args"]["githubTokenSecret"]
+        assert form["default"] == secret_name
+        assert manifest["setup"]["bundle"]["config"][
+            "require_explicit_github_token"
+        ] is True
+        assert manifest["setup"]["bundle"]["config"][
+            "github_token_secret"
+        ] == "{{form.githubTokenSecret}}"
+    developer = json.loads(
+        (ROOT / "automations/catalog/github-issue-to-pr/manifest.json").read_text()
+    )
+    assert developer["setup"]["bundle"]["config"]["agent_secret_names"] == [
+        "{{form.githubTokenSecret}}"
+    ]
+    reviewer = json.loads(
+        (ROOT / "automations/catalog/github-pr-reviewer/manifest.json").read_text()
+    )
+    assert reviewer["setup"]["bundle"]["config"]["github_token_secret"] == (
+        "{{form.githubTokenSecret}}"
+    )
+
+
+def test_missing_required_cloud_secret_does_not_use_connected_account(
+    tmp_path, monkeypatch
+):
+    config = tmp_path / "config.json"
+    config.write_text(
+        json.dumps(
+            {
+                "repository": "owner/repo",
+                "require_explicit_github_token": True,
+            }
+        )
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(github_client, "is_cloud_run", lambda: True)
+    monkeypatch.setenv("WORKSPACE_BASE", str(tmp_path))
+    monkeypatch.setattr(
+        github_client,
+        "_load_secret",
+        lambda _name: (_ for _ in ()).throw(ValueError("secret unavailable")),
+    )
+    connected = []
+    monkeypatch.setattr(
+        github_client,
+        "_load_cloud_secret",
+        lambda name: connected.append(name) or "connected-account-token",
+    )
+
+    with pytest.raises(ValueError, match="secret unavailable"):
+        github_client.GitHubRepository(
+            config, github_token_secret="GITHUB_REVIEWER_TOKEN"
+        )
+
+    assert connected == []
+
+
+def test_cloud_connected_fallback_remains_available_when_not_required(
+    tmp_path, monkeypatch
+):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"repository": "owner/repo"}))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(github_client, "is_cloud_run", lambda: True)
+    monkeypatch.setenv("WORKSPACE_BASE", str(tmp_path))
+    monkeypatch.setattr(
+        github_client,
+        "_load_secret",
+        lambda _name: (_ for _ in ()).throw(ValueError("secret unavailable")),
+    )
+    monkeypatch.setattr(
+        github_client, "_load_cloud_secret", lambda name: "connected-token"
+    )
+
+    repository = github_client.GitHubRepository(
+        config, github_token_secret="GITHUB_PERSONAL_ACCESS_TOKEN"
+    )
+
+    assert repository.token == "connected-token"
+    assert repository.token_name == github_client.CLOUD_GITHUB_TOKEN_ENV
 
 
 def test_pagination_rejects_a_non_list_response(monkeypatch):

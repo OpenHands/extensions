@@ -173,7 +173,10 @@ class GitHubRepository:
         try:
             self.token = _load_secret(github_token_secret)
         except ValueError:
-            if not is_cloud_run():
+            if (
+                not is_cloud_run()
+                or self.config.get("require_explicit_github_token", False)
+            ):
                 raise
             # No secret is saved under that name, so use the user's connected
             # GitHub integration, under the name a conversation sees it by.

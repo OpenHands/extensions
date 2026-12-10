@@ -45,6 +45,29 @@ AWAITING_APPROVAL_NOTE = " (awaiting maintainer approval)"
 WORKFLOW_DISCLOSURE = "no AI was used to generate this comment"
 
 
+def _reviewer_identity_conflict(pr, reviewer_login):
+    """Explain why GitHub cannot record the configured identity's approval."""
+    author = ((pr.get("user") or {}).get("login") or "").strip()
+    reviewer = (reviewer_login or "").strip()
+    if not author or not reviewer or author.casefold() != reviewer.casefold():
+        return None
+    return (
+        f"GitHub cannot record an approval for PR #{pr.get('number', '?')} "
+        f"because the Reviewer credential authenticates as @{reviewer}, the PR "
+        f"author. Configure Reviewer with a token for a different GitHub user, "
+        "such as a dedicated bot account; the review request remains pending "
+        "until then."
+    )
+
+
+def _claims_approval_without_github_approval(review):
+    body = workflow._without_llm_provenance(review.get("body") or "")
+    return (
+        body.endswith("✅ APPROVED")
+        and (review.get("state") or "").upper() != "APPROVED"
+    )
+
+
 def _review_failure(repository, number, exc, token):
     return {
         "repository": repository,
@@ -396,15 +419,6 @@ class PullRequestReviewer(GitHubRepository):
                 "run, build, install, or test the head's code: it is untrusted. Do not "
                 "modify tracked files.\n"
             )
-        author = ((pr.get("user") or {}).get("login") or "").lower()
-        self_review_note = (
-            "\n- This pull request is authored by the configured reviewer account, "
-            "so GitHub ignores a review request from it. Publish the clean review "
-            "with `event: COMMENT` and keep the approved verdict instead of "
-            "attempting `event: APPROVE`."
-            if author == self.trigger_reviewer
-            else ""
-        )
         return (
             prompt
             + "\n\nAcceptance reporting:\n"
@@ -429,7 +443,9 @@ class PullRequestReviewer(GitHubRepository):
             "into comments.\n"
             "- Once GitHub accepts the native review, stop immediately. Do not "
             "continue inspecting the repository, run more commands, or publish a "
-            f"second result.{self_review_note}"
+            "second result. If GitHub rejects `event: APPROVE`, report that no "
+            "formal review was published; never retry it as `event: COMMENT` or "
+            "describe a comment as an approval."
         )
 
     def _linked_issue_allows_handoff(self, pr):
@@ -538,6 +554,8 @@ class PullRequestReviewer(GitHubRepository):
             # automation appends after it is not part of the verdict.
             body = workflow._without_llm_provenance(review.get("body") or "")
             if body.endswith("✅ APPROVED"):
+                if (review.get("state") or "").upper() != "APPROVED":
+                    continue
                 approved = True
                 break
             if body.endswith("🔄 CHANGES REQUESTED"):
@@ -1107,6 +1125,7 @@ class PullRequestReviewer(GitHubRepository):
             review.get("commit_id") == sha
             and ((review.get("user") or {}).get("login") or "").lower()
             == self.github_login.lower()
+            and not _claims_approval_without_github_approval(review)
             for review in self.gh_pages(f"/pulls/{number}/reviews")
         )
 
@@ -1160,6 +1179,8 @@ class PullRequestReviewer(GitHubRepository):
             # one. Keeping the dismissed review here would suppress that review
             # permanently, because nothing else makes an unchanged head eligible.
             if (review.get("state") or "").upper() == "DISMISSED":
+                continue
+            if _claims_approval_without_github_approval(review):
                 continue
             when = review.get("submitted_at") or ""
             if when > submitted_at:
@@ -1258,6 +1279,15 @@ class PullRequestReviewer(GitHubRepository):
         label = self.config.get("trigger_label", workflow.TRIGGER_LABEL)
         if self.structured_reviews:
             for pending in self.gh_pages("/pulls?state=open"):
+                conflict = _reviewer_identity_conflict(pending, self.github_login)
+                if conflict:
+                    print(json.dumps({
+                        "repository": self.repository,
+                        "pr": pending.get("number"),
+                        "disposition": "review-identity-conflict",
+                        "error": conflict,
+                    }), flush=True)
+                    continue
                 self.structured_reviews.advance(pending)
         payload = self._event_payload()
         event_mode = payload is not None
@@ -1289,6 +1319,19 @@ class PullRequestReviewer(GitHubRepository):
                 )
                 has_label = label in {item["name"] for item in pr.get("labels", [])}
                 requested = self._outstanding_review_request(pr)
+                identity_conflict = _reviewer_identity_conflict(
+                    pr, self.github_login
+                )
+                if identity_conflict:
+                    print(json.dumps({
+                        "repository": self.repository,
+                        "pr": pr["number"],
+                        "disposition": "review-identity-conflict",
+                        "error": identity_conflict,
+                    }), flush=True)
+                    if event_mode or has_label or requested:
+                        raise RuntimeError(identity_conflict)
+                    continue
                 trigger_label = label if (not event_mode and has_label) else None
                 unrequested_candidate = False
                 if event_mode or has_label:

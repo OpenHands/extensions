@@ -7,7 +7,7 @@ Use these PowerShell forms when creating the reviewer automation from Windows.
 ```powershell
 Invoke-RestMethod `
   -Uri "https://api.github.com/user" `
-  -Headers @{ Authorization = "Bearer $env:GITHUB_PERSONAL_ACCESS_TOKEN" }
+  -Headers @{ Authorization = "Bearer $env:GITHUB_REVIEWER_TOKEN" }
 ```
 
 ## Build Directory and Syntax Check

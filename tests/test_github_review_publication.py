@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -9,9 +10,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_conversation import ReviewCoordination
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "skills/github-pr-reviewer/scripts"))
+from agent_conversation import ReviewCoordination
+import main as reviewer_workflow
+
 SPEC = importlib.util.spec_from_file_location("review_publication", ROOT / "skills/github-pr-reviewer/scripts/publication.py")
 publication = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(publication)
@@ -29,10 +32,9 @@ def artifact(**changes):
     ("inconclusive", "unknown", [], "COMMENT", "⏸ INCONCLUSIVE"),
 ])
 def test_derived_outcome(assessment, ready, findings, event, footer):
-    payload = publication.review_payload(artifact(code_assessment=assessment, merge_readiness=ready, findings=findings), "abc", False, "marker")
+    payload = publication.review_payload(artifact(code_assessment=assessment, merge_readiness=ready, findings=findings), "abc", "marker")
     assert payload["event"] == event
     assert payload["body"].endswith(footer)
-    assert publication.review_payload(artifact(), "abc", True, "marker")["event"] == "COMMENT"
 
 
 @pytest.mark.parametrize("changes", [
@@ -42,7 +44,12 @@ def test_derived_outcome(assessment, ready, findings, event, footer):
 ])
 def test_reject_contradictions(changes):
     with pytest.raises(ValueError):
-        publication.review_payload(artifact(**changes), "abc", False, "marker")
+        publication.review_payload(artifact(**changes), "abc", "marker")
+
+
+def test_clean_structured_review_always_requests_formal_approval():
+    payload = publication.review_payload(artifact(), "abc", "marker")
+    assert payload["event"] == "APPROVE"
 
 
 @pytest.fixture
@@ -119,6 +126,7 @@ def test_atomic_claim_and_fencing(kv):
 
 @pytest.fixture
 def runner(kv):
+    assert callable(reviewer_workflow._with_llm_provenance)
     pr = {"number": 3, "head": {"sha": "abc"}, "user": {"login": "human"}, "state": "open"}
     reviews, starts = [], []
     run = SimpleNamespace(repository="Owner/Repo", github_login="bot", token_name="WRITE_TOKEN",
@@ -231,6 +239,19 @@ def test_generation_replay_does_not_republish(runner):
 def test_untracked_scan_does_not_create_state(runner, kv):
     run, pr, _, _ = runner
     publication.StructuredReviews(run).advance(pr)
+    assert not kv["values"]
+
+
+def test_self_authored_pr_is_rejected_before_starting_or_publication(runner, kv):
+    run, pr, reviews, starts = runner
+    pr["user"]["login"] = run.github_login
+    publisher = publication.StructuredReviews(run)
+
+    with pytest.raises(ValueError, match="different GitHub user"):
+        publisher.advance(pr, start=True)
+
+    assert not starts
+    assert not reviews
     assert not kv["values"]
 
 

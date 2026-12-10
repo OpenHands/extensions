@@ -263,8 +263,8 @@ Verify that the following secret is set in **OpenHands Settings -> Secrets**:
 
 | Secret name | Token type | Minimum permissions |
 |---|---|---|
-| `GITHUB_PERSONAL_ACCESS_TOKEN` | Classic PAT | `repo` for private repos or `public_repo` for public repos |
-| `GITHUB_PERSONAL_ACCESS_TOKEN` | Fine-grained PAT | Contents: Read, Metadata: Read, Pull requests: **Read and Write**, Issues: Read and Write |
+| `GITHUB_REVIEWER_TOKEN` | Classic PAT | `repo` for private repos or `public_repo` for public repos |
+| `GITHUB_REVIEWER_TOKEN` | Fine-grained PAT | Contents: Read, Metadata: Read, Pull requests: **Read and Write**, Issues: Read and Write |
 
 Pull-request **write** access is required because the agent publishes a pull
 request review, not just an issue comment. The Agent Canvas catalog worker may
@@ -274,21 +274,37 @@ requesting the handoff.
 
 When several repositories are monitored, the token must cover all of them.
 
-On OpenHands Cloud and Enterprise, the Agent Canvas catalog template needs no
-saved secret when GitHub is connected under Settings -> Integrations: a secret
-saved under the configured name is used if present, otherwise the connected
-account's token, and the review is published by that account. The requested
-reviewer should be that account's login. The steps below apply to the local
-setup through this skill.
+Set `GITHUB_DEVELOPER_TOKEN` for Developer and `GITHUB_REVIEWER_TOKEN` for
+Reviewer. The identities returned by GitHub `/user` for those tokens must be
+different. A dedicated bot account for Reviewer is sufficient; this does not
+require a second human. On OpenHands Cloud and Enterprise, save the Reviewer
+token explicitly even when GitHub is connected under Settings -> Integrations.
+The Reviewer automation does not fall back to that connected account. The
+requested reviewer should be the login returned by `/user` for
+`GITHUB_REVIEWER_TOKEN`. A different secret name by itself does not guarantee a
+different GitHub identity.
 
 Check with:
 ```bash
 curl -s https://api.github.com/user \
-  -H "Authorization: Bearer $GITHUB_PERSONAL_ACCESS_TOKEN" \
+  -H "Authorization: Bearer $GITHUB_REVIEWER_TOKEN" \
   | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('login') or d.get('message'))"
 ```
 
 If the token is missing or invalid, inform the user and stop.
+
+For a formal GitHub approval, the identity returned by `GET /user` for this
+credential must differ from the pull request author. GitHub rejects an author's
+own approval. Use a dedicated GitHub bot account if needed; a second human
+account is not required. This worker resolves its credential through `GET /user`,
+so an App installation token is unsupported unless that identity check succeeds.
+A distinct secret name does not create a
+distinct GitHub identity. Reviewer checks the authenticated login against each
+PR author and stops with an actionable identity error when they match, leaving
+the trigger available. After correcting the credential, reapply the trigger
+label or request Reviewer again to start a fresh run. Never
+retry a rejected approval as `event: COMMENT` while keeping an `APPROVED`
+verdict.
 
 ---
 
@@ -296,11 +312,11 @@ If the token is missing or invalid, inform the user and stop.
 
 Follow these steps in order.
 
-### Step 1 - Verify `GITHUB_PERSONAL_ACCESS_TOKEN`
+### Step 1 - Verify `GITHUB_REVIEWER_TOKEN`
 
 Run the `curl` check above.
 
-- If absent: *"GITHUB_PERSONAL_ACCESS_TOKEN is not set. Please add it in
+- If absent: *"GITHUB_REVIEWER_TOKEN is not set. Please add it in
   OpenHands Settings -> Secrets."* Stop.
 - If the API returns `{"message": "Bad credentials"}`: tell the user the
   token is invalid and ask them to update it. Stop.
@@ -314,7 +330,7 @@ review them all from one automation.)"*
 Validate access to **each** repository:
 ```bash
 curl -s "https://api.github.com/repos/{owner}/{repo}" \
-  -H "Authorization: Bearer $GITHUB_PERSONAL_ACCESS_TOKEN" \
+  -H "Authorization: Bearer $GITHUB_REVIEWER_TOKEN" \
   | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
@@ -480,7 +496,7 @@ Tell the user:
 ## Runtime Behaviour (per poll)
 
 Each cron run executes `main.py`, which resolves and validates
-`GITHUB_PERSONAL_ACCESS_TOKEN` once, then processes every repository in `REPOS`
+`GITHUB_REVIEWER_TOKEN` once, then processes every repository in `REPOS`
 independently. One repository failing does not stop the others; the run fails
 only if every repository fails.
 
@@ -549,7 +565,7 @@ The completion callback fires once for the whole run.
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Bot never queues reviews | Trigger label not present or no matching `labeled` event | Apply the configured label to the PR |
-| "Bad credentials" in run logs | Token expired | Rotate and update `GITHUB_PERSONAL_ACCESS_TOKEN` |
+| "Bad credentials" in run logs | Token expired | Rotate and update `GITHUB_REVIEWER_TOKEN` |
 | 404 on repo access | Repo name wrong or no access | Re-check the entry in `REPOS` and the token's permissions |
 | One repository is skipped, others work | That repository failed its access check | Read the `=== owner/repo ===` block in the run log |
 | Same PR not reviewed after new commits | Label event was already processed | Remove and re-apply the trigger label |
@@ -558,7 +574,9 @@ The completion callback fires once for the whole run.
 | Optional workflow failed but no review was paused | The failed workflow is not required, so the required-only scheduled gate ignored it | No action; only GitHub-required checks gate scheduled discovery |
 | Only a few reviews start on a large backlog | The per-scan `max_new_per_run` bound (default 2) reached | No action; later scans drain the remaining oldest eligible PRs, or raise `max_new_per_run` if the deployment can hold more agents |
 | Review result never posts | Conversation still running or stuck | Open the conversation link from the acknowledgement comment |
+| Reviewer reports an identity conflict | Reviewer token and PR author resolve to the same GitHub login | Configure a dedicated bot account token with pull-request write access to the repository; verify it with `GET /user`, then reapply the trigger label or request Reviewer again |
+| GitHub records COMMENTED with an APPROVED body | GitHub did not register a formal approval | Check the Reviewer login, then reapply the trigger label or request Reviewer again |
 | Stale review suppressed | PR head SHA changed while the agent was reviewing | Re-apply the trigger label after the latest commit |
-| Review arrives as a plain comment, not a review | Publishing failed, so the script posted the text as a fallback | Check that the token has Pull requests: Read and Write |
+| No formal review appears on GitHub | GitHub rejected publication or the Reviewer identity matched the PR author | Check the run error and token permissions; the worker reports publication failure and does not label a comment as an approval |
 | Agent reports it cannot clone the repo | Prompt asked it not to; the checkout is already prepared | No action - the code is at the head SHA in `repo/` under its working directory |
 | Checkouts remain under `repositories/` | Their conversations had not stopped yet | They are removed by a later poll once the conversation is terminal |

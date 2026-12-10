@@ -66,7 +66,7 @@ This skill is activated by:
   assertions, generated mockups, and reconstructed captures cannot substitute.
   Missing evidence yields a COMMENT review that names the gap, so no approval
   and no maintainer handoff
-- Ends each published review, fallback comment, and error comment with the LLM
+- Ends each published review, publication notice, and error comment with the LLM
   profile and model of the conversation that wrote it:
   `LLM profile: <profile> · Model: <model>`. The deterministic script appends
   the footer, never the agent. With default agent publication, it updates only
@@ -111,17 +111,40 @@ server settings it already uses to start the conversation. That label describes
 the settings source; it does not infer a named profile from the active-profile
 pointer.
 
-Set `GITHUB_PERSONAL_ACCESS_TOKEN` in OpenHands Settings -> Secrets. The token
+Set `GITHUB_REVIEWER_TOKEN` in OpenHands Settings -> Secrets. The token
 must be able to read the repositories and their contents, read issue events,
 write issue comments, and **write pull request reviews** — the review is
 published and the optional human reviewer is requested through the pull request
 API, so read-only pull request access is not enough.
 
-On OpenHands Cloud and Enterprise, the Agent Canvas catalog template needs no
-saved secret when GitHub is connected under Settings -> Integrations: a secret
-saved under the configured name is used if present, otherwise the connected
-account's token, and the review is published by that account. Set the
-requested reviewer to that account's login.
+On OpenHands Cloud and Enterprise, configure this explicit secret even when
+GitHub is connected under Settings -> Integrations. Reviewer will not fall back
+to the connected account, so a missing secret cannot silently reuse its
+identity. The delegated review conversation receives only the configured
+Reviewer token secret. Set the requested reviewer to the login returned by
+`GET /user` for `GITHUB_REVIEWER_TOKEN`.
+
+### Identity for formal approvals
+
+GitHub does not let a pull request author approve their own pull request. The
+identity is the account returned by `GET /user` for the Reviewer credential,
+not the secret's name. For a formal `APPROVED` review, that account must differ
+from the PR author and from the Developer identity. A dedicated GitHub bot
+account with its own token works; a second human is not required. Give that
+account pull-request write access to each connected repository, and save its
+token as `GITHUB_REVIEWER_TOKEN`. Developer uses `GITHUB_DEVELOPER_TOKEN`.
+The provisioned Developer and Reviewer workers require these explicit secrets;
+they do not fall back to the connected GitHub account. This worker resolves its
+credential through `GET /user`; GitHub App installation tokens are not supported
+unless that identity check succeeds. App-token creation and renewal are not
+managed by this integration.
+
+If Reviewer and the PR author resolve to the same GitHub login, the worker
+stops before starting a review, reports the identity conflict, and leaves the
+trigger pending. It does not turn an attempted approval into a `COMMENTED`
+review. Verify the identity with the `curl` check above; changing the secret
+name alone does not change the account. After saving the Reviewer token,
+reapply the trigger label or request Reviewer again to start a fresh run.
 
 ## Quick Start
 
@@ -152,7 +175,9 @@ Legacy agent publication is the default. With `structured_publication: true`,
 `code_assessment` (`clean`, `material_findings`, `inconclusive`),
 `merge_readiness` (`ready`, `blocked`, `unknown`), summary, findings, and evidence.
 It chooses the event and footer. Only clean, ready results approve;
-clean self-reviews use COMMENT. Missing merge requirements are not code defects.
+the authenticated Reviewer identity must differ from the PR author. A
+self-authored PR stops with an identity error before publication. Missing merge
+requirements are not code defects.
 **This mode puts findings in the body, not inline threads.**
 
 The publisher appends the claimed conversation's profile/model metadata before

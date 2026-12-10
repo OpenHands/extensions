@@ -7,7 +7,7 @@
   "requires": {
     "integrations": {
       "github": {
-        "message": "Reads ready issues, pushes the branch, and opens the pull request. The scheduled worker reads your GitHub token from a saved secret, GITHUB_PERSONAL_ACCESS_TOKEN by default. On OpenHands Cloud and Enterprise, if that secret is not saved, it uses the GitHub account you signed in with or connected under Settings > Integrations."
+        "message": "Reads ready issues, pushes the branch, and opens the pull request. Configure the explicit Developer token secret GITHUB_DEVELOPER_TOKEN. This automation does not fall back to the connected GitHub account."
       }
     },
     "features": [
@@ -96,14 +96,14 @@
         "githubTokenSecret": {
           "type": "text",
           "label": "GitHub token secret",
-          "help": "Name of a saved Agent Server secret. Include it in the selected profile so the delegated agent can use GitHub.",
-          "default": "GITHUB_PERSONAL_ACCESS_TOKEN",
+          "help": "Name of the explicit Developer GitHub token secret. Store a token for the Developer account under this name; this automation does not fall back to the connected account.",
+          "default": "GITHUB_DEVELOPER_TOKEN",
           "required": true
         }
       }
     },
     "bundle": {
-      "version": "1.2.6",
+      "version": "1.2.7",
       "entrypoint": ".venv/bin/python worker.py",
       "setupScript": "setup.sh",
       "timeout": 300,
@@ -120,10 +120,14 @@
         "trigger_label": "{{form.triggerLabel}}",
         "branch_prefix": "{{form.branchPrefix}}",
         "pull_request_mode": "{{form.pullRequestMode}}",
-        "github_token_secret": "{{form.githubTokenSecret}}"
+        "github_token_secret": "{{form.githubTokenSecret}}",
+        "require_explicit_github_token": true,
+        "agent_secret_names": [
+          "{{form.githubTokenSecret}}"
+        ]
       }
     },
     "message": "Configure the repositories, labels, branch prefix, pull request mode, agent profile, and schedule."
   },
-  "version": "1.2.6"
+  "version": "1.2.7"
 }
