@@ -56,6 +56,14 @@
     "beta": true
   },
   {
+    "id": "game-studio",
+    "name": "Game Studio",
+    "description": "Describe a game and watch the agent build it, with the chat beside the live game, or play it in a Game tab beside the conversation.",
+    "source": "./apps/game-studio",
+    "manifest": "./apps/game-studio/canvas-extension.json",
+    "beta": true
+  },
+  {
     "id": "git-cockpit",
     "name": "Git Cockpit",
     "description": "Inspect Agent Server Git worktrees through a focused, read-only cockpit.",
