@@ -1,0 +1,46 @@
+{
+  "id": "homelo",
+  "name": "Homelo",
+  "description": "Search rooms, flat shares and apartments across Europe and manage your Homelo listings, viewings and applications.",
+  "categories": [
+    "Real estate"
+  ],
+  "appUrl": "https://homelo.app",
+  "docsUrl": "https://homelo.app/en/ai-agents",
+  "notes": "Remote Streamable HTTP MCP server run by Homelo (Studio 073X e.K.). Free to use; a free Homelo account is needed to sign in. Registry id app.homelo/homelo.",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://homelo.app/api/oauth/authorize",
+          "tokenUrl": "https://homelo.app/api/oauth/token",
+          "registrationUrl": "https://homelo.app/api/oauth/register",
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://homelo.app/api/mcp"
+          },
+          "additionalTokenParams": {
+            "resource": "https://homelo.app/api/mcp"
+          }
+        }
+      },
+      "transport": {
+        "kind": "shttp",
+        "url": "https://homelo.app/api/mcp"
+      }
+    }
+  ],
+  "logoUrl": "https://raw.githubusercontent.com/aaad-studio/homelo-mcp/main/logo.png",
+  "keywords": [
+    "rooms",
+    "flat share",
+    "apartments",
+    "housing",
+    "Europe"
+  ],
+  "installHint": "Sign in with OAuth. On the consent page you can choose search only (no scopes), which offers the search tools and nothing else."
+}
