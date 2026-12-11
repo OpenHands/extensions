@@ -1,0 +1,16 @@
+{
+  "name": "lintlang-instruction-review",
+  "version": "1.0.0",
+  "description": "Run a read-only LintLang structural review of one AGENTS.md or SKILL.md explicitly named by the user.",
+  "author": {
+    "name": "Hermes Labs"
+  },
+  "homepage": "https://github.com/OpenHands/extensions",
+  "repository": "https://github.com/OpenHands/extensions",
+  "license": "MIT",
+  "keywords": [
+    "lintlang",
+    "agent-instructions",
+    "static-analysis"
+  ]
+}
