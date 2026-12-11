@@ -292,3 +292,54 @@ def test_daily_workflow_entries_state_scopes_and_setup_paths():
     ):
         assert scope in slack_hint, f"slack installHint missing user-token scope {scope}"
     assert "https://docs.slack.dev/ai/slack-mcp-server/" in slack_hint
+
+
+def test_linear_offers_oauth_sign_in_through_its_mcp_server():
+    """mcp.linear.app rejects every request that carries no credential, so an
+    install without an API key has to go through OAuth. Install dialogs only run
+    the OAuth flow the MCP server drives itself (discovery and dynamic client
+    registration) and skip an option that lists provider endpoints, so Linear
+    needs an option of that kind, ahead of the API key one (OHE-4440)."""
+    # Arrange
+    linear = next(
+        entry
+        for entry in load_catalog_entries("integrations/catalog")
+        if entry["id"] == "linear"
+    )
+
+    # Act
+    options = {option["id"]: option for option in linear["connectionOptions"]}
+
+    # Assert
+    assert list(options) == ["oauth", "mcp", "api-key"]
+    assert options["mcp"]["provider"] == "mcp"
+    assert options["mcp"]["transport"] == {
+        "kind": "shttp",
+        "url": "https://mcp.linear.app/mcp",
+    }
+    assert options["mcp"]["auth"] == {
+        "strategy": "oauth2",
+        "oauth": {"clientAuthentication": "none"},
+    }
+
+
+def test_linear_api_key_option_requires_the_key():
+    """Outside OAuth, mcp.linear.app answers 401 to a request without a
+    credential, so the API key option must not present its key as optional
+    (OHE-4440)."""
+    # Arrange
+    linear = next(
+        entry
+        for entry in load_catalog_entries("integrations/catalog")
+        if entry["id"] == "linear"
+    )
+
+    # Act
+    api_key = next(
+        option for option in linear["connectionOptions"] if option["id"] == "api-key"
+    )
+
+    # Assert
+    assert not api_key["transport"].get("apiKeyOptional")
+    assert not api_key["auth"].get("apiKeyOptional")
+    assert "optional" not in api_key["auth"]["credentialHelp"].lower()
