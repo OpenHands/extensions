@@ -128,6 +128,7 @@ print("All done!")
 - [Persistent Memory](https://docs.openhands.dev/sdk/guides/persistent-memory.md): Give agents opt-in, two-tier memory that survives across conversations.
 - [Plugins](https://docs.openhands.dev/sdk/guides/plugins.md): Plugins bundle skills, hooks, MCP servers, agents, and commands into reusable packages that extend agent capabilities.
 - [PR Review](https://docs.openhands.dev/sdk/guides/github-workflows/pr-review.md): Use OpenHands Agent to generate meaningful pull request review
+- [Public-Key Authentication](https://docs.openhands.dev/sdk/guides/agent-server/public-key-auth.md): Authenticate Agent Server HTTP requests with short-lived signed JWTs verified against public keys, so no shared secret has to reach the server.
 - [Reasoning](https://docs.openhands.dev/sdk/guides/llm-reasoning.md): Access model reasoning traces from Anthropic extended thinking and OpenAI responses API.
 - [Sail Sandbox](https://docs.openhands.dev/sdk/guides/agent-server/sail-sandbox.md): Run the agent server in a hosted Sail Research sandbox and connect to it from the SDK.
 - [Secret Registry](https://docs.openhands.dev/sdk/guides/secrets.md): Provide environment variables and secrets to agent workspace securely.
