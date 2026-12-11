@@ -254,7 +254,7 @@ describe("BoardStore on host.storage", () => {
     assert.deepEqual(Object.keys((await reopened.load("default")).files).sort(), ["b", "c"]);
   });
 
-  it("deletes image keys another tab's save left unused once the board is opened", async () => {
+  it("deletes the image keys of another tab's scene that a save replaces", async () => {
     const { host, read } = cloudHost();
     const a = new BoardStore(host);
     const b = new BoardStore(host);
@@ -264,12 +264,27 @@ describe("BoardStore on host.storage", () => {
     // Tab B adds an image; tab A, which never saw it, then saves over B's scene.
     await b.save("default", JSON.stringify(sceneWith({ x: image("x"), y: image("y") })));
     await a.save("default", JSON.stringify(sceneWith({ x: image("x") }, [{ id: "r", type: "rectangle", version: 2 }])));
-    assert.deepEqual(read("boards/default/files/y"), image("y"), "no scene names y now");
-    const c = new BoardStore(host);
-    await c.load("default");
-    await c.save("default", JSON.stringify(sceneWith({ x: image("x") }, [{ id: "r", type: "rectangle", version: 3 }])));
     assert.equal(read("boards/default/files/y"), undefined);
     assert.deepEqual(read("boards/default/files/x"), image("x"));
+  });
+
+  it("writes again an image another tab's save deleted", async () => {
+    let failing = false;
+    const { host, read } = cloudHost({
+      fail: (op, key) => (failing && op === "set" && key === "boards/default/scene" ? new Error("503 Service Unavailable") : null),
+    });
+    const a = new BoardStore(host);
+    await a.save("default", JSON.stringify(sceneWith({ f0: image("f0") })));
+    // Tab A adds f1, but its scene write fails; tab B opens the board and saves it.
+    failing = true;
+    await assert.rejects(a.save("default", JSON.stringify(sceneWith({ f0: image("f0"), f1: image("f1") }))), /503/);
+    failing = false;
+    const b = new BoardStore(host);
+    await b.load("default");
+    await b.save("default", JSON.stringify(sceneWith({ f0: image("f0") }, [{ id: "r", type: "rectangle", version: 2 }])));
+    assert.equal(read("boards/default/files/f1"), undefined);
+    await a.save("default", JSON.stringify(sceneWith({ f0: image("f0"), f1: image("f1") })));
+    assert.deepEqual(Object.keys((await new BoardStore(host).load("default")).files).sort(), ["f0", "f1"]);
   });
 
   it("shows an image whose key is missing as missing instead of failing the board", async () => {
@@ -310,7 +325,7 @@ describe("BoardStore on host.storage", () => {
     failing = true;
     await assert.rejects(store.save("default", JSON.stringify(sceneWith({ a: image("a") }))), /503/);
     assert.deepEqual(read("boards/default/scene").fileIds, []);
-    // The image written before the failure is tracked, so this save deletes its key.
+    // The image written before the failure is listed, so this save deletes its key.
     failing = false;
     await store.save("default", JSON.stringify(sceneWith()));
     assert.equal(read("boards/default/files/a"), undefined);

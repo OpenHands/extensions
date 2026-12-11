@@ -215,8 +215,6 @@ class StorageBoards {
     this.legacy = legacy;
     this.importing = null;
     this.skipped = [];
-    // Board id -> ids of the images stored under it, learnt by loading it.
-    this.storedFiles = new Map();
   }
 
   ready() {
@@ -300,10 +298,7 @@ class StorageBoards {
 
   async getScene(id) {
     await this.ready();
-    const prefix = fileKey(id, "");
-    const [stored, keys] = await Promise.all([this.storage.get(boardKey(id, "scene")), this.storage.list(prefix)]);
-    // Track every image key, so the next save also deletes those another tab left.
-    this.storedFiles.set(id, new Set(keys.map((key) => key.slice(prefix.length)).filter((fileId) => FILE_ID.test(fileId))));
+    const stored = await this.storage.get(boardKey(id, "scene"));
     if (stored === null) return null;
     const { fileIds, ...scene } = stored;
     const ids = (Array.isArray(fileIds) ? fileIds : []).filter((fileId) => FILE_ID.test(fileId));
@@ -335,23 +330,19 @@ class StorageBoards {
     checkSize(stored, (size) => (
       `This drawing is ${size} without its images, over the 1 MiB that App storage keeps per board. Move part of it to another board.`
     ));
-    if (!this.storedFiles.has(id)) this.storedFiles.set(id, new Set());
-    const saved = this.storedFiles.get(id);
-    const added = fileIds.filter((fileId) => !saved.has(fileId));
+    // Listed on every save: another tab may have deleted an image this scene names.
+    const prefix = fileKey(id, "");
+    const keys = await this.storage.list(prefix);
+    const saved = keys.map((key) => key.slice(prefix.length)).filter((fileId) => FILE_ID.test(fileId));
+    const added = fileIds.filter((fileId) => !saved.includes(fileId));
     for (const fileId of added) {
       checkSize(images[fileId], (size) => (
         `An image on this board is ${size}, over the 1 MiB that App storage keeps per image. Remove it or insert a smaller one.`
       ));
     }
-    await Promise.all(added.map(async (fileId) => {
-      await this.storage.set(fileKey(id, fileId), images[fileId]);
-      saved.add(fileId);
-    }));
+    await Promise.all(added.map((fileId) => this.storage.set(fileKey(id, fileId), images[fileId])));
     await this.storage.set(boardKey(id, "scene"), stored);
-    await Promise.all([...saved].filter((fileId) => !fileIds.includes(fileId)).map(async (fileId) => {
-      await this.storage.delete(fileKey(id, fileId));
-      saved.delete(fileId);
-    }));
+    await Promise.all(saved.filter((fileId) => !fileIds.includes(fileId)).map((fileId) => this.storage.delete(fileKey(id, fileId))));
   }
 
   async notImported() {

@@ -34,7 +34,7 @@ When Canvas provides App storage (`host.storage`), boards are personal: they are
 - `boards/<id>/scene`: the board's Excalidraw document, with its embedded images replaced by `fileIds`, the ids of those images.
 - `boards/<id>/files/<fileId>`: one embedded image.
 
-App storage holds at most 1 MiB of JSON per key. Images therefore have keys of their own, and each is written once. A drawing over 1 MiB without its images, or a single image over 1 MiB, is not saved: the status shows **Save failed** with the size and what to do, and the edits are kept so the next edit retries. Cloud also allows at most 1000 keys and 25 MiB per user and App. A board takes two keys plus one per image it shows, so with images near 1 MiB the 25 MiB run out first, at about 25 images. When an image is removed from a board, the next save deletes its key; once a board is opened, its next save also deletes image keys that another tab's saves left unused.
+App storage holds at most 1 MiB of JSON per key. Images therefore have keys of their own, and each is written once. A drawing over 1 MiB without its images, or a single image over 1 MiB, is not saved: the status shows **Save failed** with the size and what to do, and the edits are kept so the next edit retries. Cloud also allows at most 1000 keys and 25 MiB per user and App. A board takes two keys plus one per image it shows, so with images near 1 MiB the 25 MiB run out first, at about 25 images. Each save writes the images its scene names that App storage lacks, and deletes the image keys its scene no longer names, so a board's images follow its last saved scene, also across tabs.
 
 Archiving a board keeps all its keys, and the App cannot delete a board or reopen an archived one, so archived boards keep counting toward both limits. When Cloud refuses a save because the App already stores 1000 keys or 25 MiB, the status shows **Save failed** with that message: free space by removing images you no longer need from boards you still use (each frees its key and its bytes at the next save), and remove a board's images before you archive it.
 
@@ -57,7 +57,7 @@ The file API can list directories but not files, so the board list comes from th
 
 Edits are saved about a second after the drawing changes and when the page unmounts. Pointer movement, zoom, and selection do not trigger writes. Saving refreshes `updatedAt` at most once a minute. The light/dark theme is not part of an `.excalidraw` file, so it is remembered per browser and backend in `localStorage`, together with the last board opened.
 
-Two tabs editing the same board overwrite each other (last write wins). With App storage, an image removed in one tab can also disappear from a board the other tab saves later.
+Two tabs editing the same board overwrite each other (last write wins).
 
 ## How the bundle stays fast
 
