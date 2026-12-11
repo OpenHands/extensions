@@ -21,23 +21,29 @@ _etags: dict[str, tuple[int, int, str]] = {}
 _gzipped: dict[str, tuple[str, bytes]] = {}
 
 
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:32]
+
+
 def _etag(path: Path) -> str:
     stat = path.stat()
     with _lock:
         cached = _etags.get(str(path))
         if cached is None or cached[:2] != (stat.st_size, stat.st_mtime_ns):
-            etag = hashlib.sha256(path.read_bytes()).hexdigest()[:32]
+            etag = _digest(path.read_bytes())
             cached = _etags[str(path)] = (stat.st_size, stat.st_mtime_ns, etag)
     return cached[2]
 
 
-def _gzip(path: Path, etag: str) -> bytes:
+def _gzip(path: Path, etag: str) -> tuple[str, bytes]:
+    """The gzipped file and the ETag of the bytes compressed."""
     with _lock:
         cached = _gzipped.get(str(path))
         if cached is None or cached[0] != etag:
-            body = gzip.compress(path.read_bytes(), compresslevel=6, mtime=0)
-            cached = _gzipped[str(path)] = (etag, body)
-    return cached[1]
+            data = path.read_bytes()
+            body = gzip.compress(data, compresslevel=6, mtime=0)
+            cached = _gzipped[str(path)] = (_digest(data), body)
+    return cached
 
 
 class GameHandler(http.server.SimpleHTTPRequestHandler):
@@ -64,7 +70,14 @@ class GameHandler(http.server.SimpleHTTPRequestHandler):
             self.send_header("ETag", etag)
             self.end_headers()
             return None
-        body = _gzip(path, content_etag) if gzipped else path.read_bytes()
+        # The body and its ETag come from one read, so an export caught
+        # mid-write is never sent under the finished file's ETag.
+        if gzipped:
+            content_etag, body = _gzip(path, content_etag)
+        else:
+            body = path.read_bytes()
+            content_etag = _digest(body)
+        etag = f'"{content_etag}-gz"' if gzipped else f'"{content_etag}"'
         self.send_response(200)
         self.send_header("Content-Type", self.guess_type(str(path)))
         self.send_header("Content-Length", str(len(body)))

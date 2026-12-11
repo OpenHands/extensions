@@ -6,11 +6,11 @@ Files are staged and moved into place, so an interrupted run never leaves a part
 """
 
 import argparse
+import contextlib
 import hashlib
 import io
 import os
 import platform
-import shutil
 import stat
 import sys
 import tempfile
@@ -132,10 +132,18 @@ def install_editor(root: Path) -> Path:
             archive.extractall(staging)
         staged = Path(staging) / inner
         staged.chmod(staged.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        # Skip if another run installed it meanwhile; else replace a partial Godot.app.
+        # Skip if another run installed it meanwhile. A partial Godot.app is moved
+        # into staging, deleted with it, so no install is ever half-deleted in place.
         if not editor.is_file():
-            shutil.rmtree(root / top, ignore_errors=True)
-            os.replace(Path(staging) / top, root / top)
+            with contextlib.suppress(FileNotFoundError):
+                if (root / top).is_dir():
+                    os.replace(root / top, Path(staging) / ".partial")
+            try:
+                os.replace(Path(staging) / top, root / top)
+            except OSError:
+                # A directory cannot replace the one another run just moved in.
+                if not editor.is_file():
+                    raise
     return editor
 
 

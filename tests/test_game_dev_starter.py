@@ -5,6 +5,7 @@ import hashlib
 import http.client
 import http.server
 import io
+import os
 import runpy
 import shutil
 import sys
@@ -125,6 +126,26 @@ def test_serve_reexport_with_the_same_engine_is_not_compressed_again(
     assert gzip.decompress(body) == b"new engine " * 10
 
 
+def test_serve_etag_names_the_bytes_sent_during_an_export(game_server):
+    folder, get = game_server
+    wasm = folder / "index.wasm"
+    engine = wasm.read_bytes()
+    get("/index.wasm")  # caches the ETag, as the skill's curl check does
+    stat = wasm.stat()
+
+    # An export rewriting index.wasm in place, caught half-written.
+    wasm.write_bytes(engine[: len(engine) // 3].ljust(len(engine), b"\0"))
+    os.utime(wasm, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    zipped, body = get("/index.wasm", {"Accept-Encoding": "gzip"})
+    sent = gzip.decompress(body)
+    assert zipped.getheader("ETag") == f'"{hashlib.sha256(sent).hexdigest()[:32]}-gz"'
+
+    wasm.write_bytes(engine)
+    headers = {"Accept-Encoding": "gzip", "If-None-Match": zipped.getheader("ETag")}
+    again, body = get("/index.wasm", headers)
+    assert (again.status, gzip.decompress(body)) == (200, engine)
+
+
 def test_serve_still_serves_index_and_404(game_server):
     folder, get = game_server
     (folder / "index.html").write_text("<html>game</html>")
@@ -142,11 +163,10 @@ def zip_bytes(files):
     return buffer.getvalue()
 
 
-@pytest.fixture
-def setup():
-    """godot_setup.py's functions, with a fake Linux release."""
+def load_setup(inner):
+    """godot_setup.py's functions, with a fake release holding the editor at inner."""
     module = runpy.run_path(str(SKILL / "scripts/godot_setup.py"))
-    asset, inner = "godot.zip", "Godot_linux"
+    asset = "godot.zip"
     release = zip_bytes({inner: b"editor " * 1000})
     sums = f"{hashlib.sha512(release).hexdigest()}  {asset}\n".encode()
     install = module["install_editor"]
@@ -155,6 +175,42 @@ def setup():
         sums if url.endswith("SHA512-SUMS.txt") else release
     )
     return module
+
+
+@pytest.fixture
+def setup():
+    return load_setup("Godot_linux")
+
+
+MAC_EDITOR = "Godot.app/Contents/MacOS/Godot"
+
+
+def test_setup_replaces_a_partial_godot_app(tmp_path):
+    (tmp_path / "Godot.app/Contents").mkdir(parents=True)
+    (tmp_path / "Godot.app/Contents/Info.plist").write_text("partial")
+    editor = load_setup(MAC_EDITOR)["install_editor"](tmp_path)
+    assert editor.read_bytes() == b"editor " * 1000
+    assert not (tmp_path / "Godot.app/Contents/Info.plist").exists()
+    assert [path.name for path in tmp_path.iterdir()] == ["Godot.app"]
+
+
+def test_setup_keeps_the_godot_app_another_run_installed_meanwhile(
+    tmp_path, monkeypatch
+):
+    other = tmp_path / "other"
+    (other / "Godot.app/Contents/MacOS").mkdir(parents=True)
+    (other / MAC_EDITOR).write_bytes(b"other run")
+    replace = os.replace
+
+    def other_run_wins(src, dst):
+        if Path(dst) == tmp_path / "Godot.app" and not Path(dst).exists():
+            replace(other / "Godot.app", dst)
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", other_run_wins)
+    editor = load_setup(MAC_EDITOR)["install_editor"](tmp_path)
+    assert editor.read_bytes() == b"other run"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["Godot.app", "other"]
 
 
 def test_setup_installs_an_executable_editor_and_leaves_no_staging(setup, tmp_path):
