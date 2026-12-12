@@ -18,7 +18,7 @@
    The automation name matches app.py's `_automation_name`, so a workspace
    already bootstrapped by the service is refreshed rather than duplicated. */
 
-import { resolveBackendCredentials } from "./store.js";
+import { isNotFound, resolveBackendCredentials } from "./store.js";
 
 const AUTOMATION_BASE = "/api/automation/v1";
 
@@ -202,5 +202,26 @@ export class Manager {
   async stop(automationId) {
     if (!automationId) throw new Error("manager automation not configured for this workspace");
     await this.request(`/${automationId}`, { method: "PATCH", body: { enabled: false } });
+  }
+
+  /** Delete the manager automation, because its workspace is being removed.
+
+      Disabled first so a run already queued cannot dispatch while the delete
+      lands. A 404 at either step means the automation is already gone, which
+      is the state this call is trying to reach — not a failure. */
+  async remove(automationId) {
+    if (!automationId) return false;
+    try {
+      await this.request(`/${automationId}`, { method: "PATCH", body: { enabled: false } });
+    } catch (err) {
+      if (!isNotFound(err)) throw err;
+      return true;
+    }
+    try {
+      await this.request(`/${automationId}`, { method: "DELETE" });
+    } catch (err) {
+      if (!isNotFound(err)) throw err;
+    }
+    return true;
   }
 }
