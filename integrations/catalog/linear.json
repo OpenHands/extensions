@@ -40,19 +40,31 @@
       }
     },
     {
+      "id": "mcp",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.linear.app/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "clientAuthentication": "none"
+        }
+      }
+    },
+    {
       "id": "api-key",
       "provider": "mcp",
       "transport": {
         "kind": "shttp",
-        "url": "https://mcp.linear.app/mcp",
-        "apiKeyOptional": true
+        "url": "https://mcp.linear.app/mcp"
       },
       "auth": {
         "strategy": "bearer",
-        "apiKeyOptional": true,
         "credentialLabel": "Linear API key",
         "credentialPlaceholder": "Paste your Linear API key",
-        "credentialHelp": "Create a personal API key (grant at least read access) under Security & access in [Linear settings](https://linear.app/settings/account/security). Sent as Authorization: Bearer <token>; optional when the endpoint accepts your OAuth session."
+        "credentialHelp": "Create a personal API key (grant at least read access) under Security & access in [Linear settings](https://linear.app/settings/account/security). Sent as Authorization: Bearer <token>."
       }
     }
   ],

@@ -10,6 +10,14 @@ Reuse the host's stable CSS custom properties instead. Scope every selector unde
 
 Use semantic names (`surface`, `foreground`, `border`, `primary`) rather than copying cool-grey hex values.
 
+## Design for every color theme
+
+Agent Canvas ships several color themes, selected in Settings -> Application -> Color Theme. Dark themes are OpenHands-Neutral (the default), OpenHands-Deepsea, and OpenHands-Neo. Light themes are Light+, Solarized Light, and Paper. Each theme reassigns the same `--oh-*` variables, so an App that reads only those variables follows the user's theme automatically.
+
+- Never hard-code a dark or light assumption. `contrast` is white in dark themes and near-black in light themes, and `primary` changes from white to blue or ink.
+- Do not use Tailwind palette colors (`red-500`, `zinc-900`) or `prefers-color-scheme` for App chrome. Canvas themes ignore the operating system appearance; Paper stays light on a dark OS.
+- Treat the fallback values below as a last resort for rendering outside Canvas, not as the palette to design against.
+
 ## Choose the implementation path
 
 Choose the smallest path that matches the App package:
@@ -45,6 +53,9 @@ For Tailwind v4, place an App-local mapping in the App stylesheet. This lets the
   --color-primary: var(--oh-color-primary);
   --color-on-primary: var(--oh-accent-foreground);
   --color-danger: var(--oh-danger);
+  --color-danger-soft: var(--oh-danger-soft);
+  --color-danger-soft-foreground: var(--oh-danger-soft-foreground);
+  --color-feedback-error: var(--oh-feedback-error);
 }
 ```
 
@@ -54,7 +65,7 @@ Compile this stylesheet into `extension.js`; do not leave a linked CSS asset. Fo
 
 Let Canvas own the outer page and scrolling region. Do not add a second page shell, `h-screen`, global background, sidebar, or top navigation. Start with `min-h-full`, use `p-4 sm:p-6 lg:p-8`, and constrain dense content with `mx-auto w-full max-w-5xl`. Use `gap-4` for related controls, `gap-6` within sections, and `gap-8` between major sections. Use `rounded-lg` for controls and `rounded-xl` for cards and messages.
 
-Avoid gradients, glass effects, oversize headings, floating shadows, dense borders, and hard-coded dark greys. The native visual language is restrained: dark layered surfaces, cool-grey borders, warm primary actions, direct typography, and short transitions.
+Avoid gradients, glass effects, oversize headings, floating shadows, dense borders, and hard-coded greys. The native visual language is restrained: layered theme surfaces, quiet borders, one high-contrast primary action, direct typography, and short transitions.
 
 ## Interaction and state checklist
 
@@ -80,9 +91,12 @@ Avoid gradients, glass effects, oversize headings, floating shadows, dense borde
 | Standard border | `--oh-border` | `#4B5468` |
 | Subtle divider | `--oh-border-subtle` | `#383F50` |
 | Focus ring | `--oh-focus` | `#FFFFFF` |
-| Primary surface | `--oh-color-primary` | `#C9B974` |
+| Primary surface | `--oh-color-primary` | `#FFFFFF` |
 | Primary text | `--oh-accent-foreground` | `#0B0E14` |
 | Danger | `--oh-danger` | `#E76A5E` |
+| Danger tint (alert fill) | `--oh-danger-soft` | `rgba(231, 106, 94, 0.1)` |
+| Text on danger tint | `--oh-danger-soft-foreground` | `#F2ADA6` |
+| Small error text | `--oh-feedback-error` | `#E76A5E` |
 | Success | `--oh-success` | `#A5E75E` |
 
 ## Copy-ready Tailwind recipes
@@ -135,7 +149,7 @@ const primaryButton = `${control} inline-flex w-fit items-center justify-center 
 const secondaryButton = `${control} inline-flex w-fit items-center justify-center gap-2 border border-border bg-base-secondary px-3 text-sm font-normal text-contrast hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-30`;
 ```
 
-Use `label` plus `htmlFor`, keep field hints in `text-xs text-muted`, and express validation with `aria-invalid`, a `border-red-500`, and a linked `role="alert"` message using `text-xs text-red-400`.
+Use `label` plus `htmlFor`, keep field hints in `text-xs text-muted`, and express validation with `aria-invalid`, a `border-danger`, and a linked `role="alert"` message using `text-xs text-feedback-error`.
 
 ### Toolbar and responsive grid
 
@@ -157,7 +171,7 @@ Use `label` plus `htmlFor`, keep field hints in `text-xs text-muted`, and expres
   <button className={`${primaryButton} mt-4`}>Create item</button>
 </div>
 
-<div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+<div role="alert" className="rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger-soft-foreground">
   The request could not be completed.
 </div>
 ```
@@ -207,7 +221,7 @@ Use this approach for dependency-free Apps. Apply it only after inserting an App
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--oh-contrast, #FFF) 20%, transparent);
 }
 .acme-dashboard .button--primary {
-  border: 0; background: var(--oh-color-primary, #C9B974);
+  border: 0; background: var(--oh-color-primary, #FFFFFF);
   color: var(--oh-accent-foreground, #0B0E14); padding: 0 0.75rem;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -241,10 +255,30 @@ return () => {
 
 If more than one page can mount concurrently, ref-count the marker or inject its stylesheet once in `activate` and remove it in the activation disposer.
 
+## App icon
+
+Declare a package-relative SVG in the manifest `icon` field (for example `"icon": "assets/icon.svg"`). Canvas shows it next to each App page in the sidebar at 18px and on the Apps settings card at 20px. Without one, Canvas falls back to a generic monochrome glyph.
+
+Make the icon a colored tile so it stays visible in every theme and is easy to tell apart from the built-in monochrome nav icons:
+
+- Use a `0 0 24 24` viewBox with a full-size background `<rect>` at `rx="5.5"`.
+- Fill the tile with one saturated, opaque color. Avoid white, black, grey, or translucent tiles, which disappear against dark or light theme sidebars.
+- Draw the glyph in a color that contrasts with the tile, at least 3:1 (for example white on a mid-to-dark hue). Keep it inside the central 14-16px with strokes of 1.5-2 units so it survives 18px rendering.
+- Hard-code every color. Canvas loads the icon through `<img>`, so `currentColor`, host CSS variables, and theme classes do not reach it; `prefers-color-scheme` follows the operating system, not the Canvas theme.
+- Keep the file self-contained: no scripts, external `href`s, embedded raster images, or web fonts. Convert text to paths.
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <rect width="24" height="24" rx="5.5" fill="#2563EB"/>
+  <path d="M7 8h10M7 12h10M7 16h6" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+</svg>
+```
+
 ## Verify before delivery
 
 - Confirm extension markup uses a unique root class and no App CSS leaks outside it.
-- Confirm styles survive a real Canvas mount, route remount, disable/re-enable cycle, and host dark surface backgrounds.
+- Confirm styles survive a real Canvas mount, route remount, and disable/re-enable cycle, and stay readable in at least one dark theme (OpenHands-Neutral) and one light theme (Light+ or Paper).
+- Confirm the App icon renders as a colored tile in the sidebar under both a dark and a light theme.
 - Confirm `extension.js` has no unresolved CSS import, bare package import, extra CSS chunk, or Node global.
 - Run the Canvas extension static validator plus the App's lint, tests, and build.
 - Report whether the App uses direct host variables or an App-local Tailwind mapping, and list the tested states.
