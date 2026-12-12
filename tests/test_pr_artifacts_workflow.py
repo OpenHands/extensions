@@ -1,4 +1,4 @@
-"""Run the PR Artifacts notice script from .github/workflows/pr-artifacts.yml.
+"""Run the PR Artifacts notice script from .github/workflows/pr-artifacts-comment.yml.
 
 Node executes the workflow's real github-script body. Only the GitHub REST
 transport is replaced, by in-memory pages and recorded comment writes.
@@ -10,24 +10,33 @@ import subprocess
 from pathlib import Path
 
 
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/pr-artifacts.yml"
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/pr-artifacts-comment.yml"
 MARKER = "<!-- pr-artifacts-notice -->"
 HARNESS = """
 import { readFileSync } from "node:fs";
 
-const { script, files, comments } = JSON.parse(readFileSync(0, "utf8"));
+const { script, files, comments, pulls, readOnly } = JSON.parse(readFileSync(0, "utf8"));
 const listFiles = Symbol("listFiles");
 const listComments = Symbol("listComments");
 const writes = [];
+const warnings = [];
+const write = async (entry) => {
+  if (readOnly) throw Object.assign(new Error("Resource not accessible by integration"), { status: 403 });
+  writes.push(entry);
+};
 const github = {
   rest: {
-    pulls: { listFiles },
+    pulls: {
+      listFiles,
+      list: async ({ head, state }) => {
+        if (head !== "contributor:feature" || state !== "open") throw new Error("unexpected PR lookup");
+        return { data: pulls };
+      },
+    },
     issues: {
       listComments,
-      createComment: async ({ issue_number, body }) =>
-        writes.push({ issue_number, body }),
-      updateComment: async ({ comment_id, body }) =>
-        writes.push({ comment_id, body }),
+      createComment: async ({ issue_number, body }) => write({ issue_number, body }),
+      updateComment: async ({ comment_id, body }) => write({ comment_id, body }),
     },
   },
   paginate: async (endpoint, { per_page, pull_number, issue_number }) => {
@@ -40,10 +49,19 @@ const github = {
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 await new AsyncFunction("github", "context", "core", script)(
   github,
-  { repo: { owner: "org", repo: "repo" }, issue: { number: 42 } },
-  { warning: () => {} },
+  {
+    repo: { owner: "org", repo: "repo" },
+    payload: {
+      workflow_run: {
+        head_sha: "abc",
+        head_branch: "feature",
+        head_repository: { owner: { login: "contributor" } },
+      },
+    },
+  },
+  { info: () => {}, warning: (message) => warnings.push(message) },
 );
-process.stdout.write(JSON.stringify(writes));
+process.stdout.write(JSON.stringify({ writes, warnings }));
 """
 
 
@@ -63,8 +81,20 @@ def _script() -> str:
 SCRIPT = _script()
 
 
-def _notice(files: list[dict], comments: list[dict] | None = None) -> list[dict]:
-    payload = {"script": SCRIPT, "files": files, "comments": comments or []}
+def _run(
+    files: list[dict],
+    comments: list[dict] | None = None,
+    *,
+    pulls: list[dict] | None = None,
+    read_only: bool = False,
+) -> dict:
+    payload = {
+        "script": SCRIPT,
+        "files": files,
+        "comments": comments or [],
+        "pulls": [{"number": 42, "head": {"sha": "abc"}}] if pulls is None else pulls,
+        "readOnly": read_only,
+    }
     result = subprocess.run(
         ["node", "--input-type=module", "-e", HARNESS],
         input=json.dumps(payload),
@@ -73,6 +103,10 @@ def _notice(files: list[dict], comments: list[dict] | None = None) -> list[dict]
         check=True,
     )
     return json.loads(result.stdout)
+
+
+def _notice(files: list[dict], comments: list[dict] | None = None) -> list[dict]:
+    return _run(files, comments)["writes"]
 
 
 def _file(filename: str, status: str = "modified", **extra: str) -> dict[str, str]:
@@ -111,3 +145,14 @@ def test_existing_notice_is_updated_in_place() -> None:
     # Lines indented four or more spaces would render as a Markdown code block.
     for body in (kept["body"], cleared["body"]):
         assert not re.search(r"^ {4,}\S", body, re.MULTILINE)
+
+
+def test_run_whose_commit_is_no_longer_the_pr_head_posts_nothing() -> None:
+    stale = [{"number": 42, "head": {"sha": "newer"}}]
+    assert _run([_file(".pr/notes.md", "added")], pulls=stale)["writes"] == []
+
+
+def test_read_only_token_warns_instead_of_failing() -> None:
+    result = _run([_file(".pr/notes.md", "added")], read_only=True)
+    assert result["writes"] == []
+    assert any("read-only" in warning for warning in result["warnings"])

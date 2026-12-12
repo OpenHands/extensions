@@ -296,6 +296,7 @@ def test_legacy_prompt_names_its_conversation_and_leaves_the_footer_to_the_scrip
         return conversation_id
 
     monkeypatch.setattr(reviewer, "_prepare_repository", lambda *_: tmp_path)
+    monkeypatch.setattr(reviewer, "_load_repo_review_guide", lambda *_: None)
     monkeypatch.setattr(
         reviewer,
         "_get_agent_dict",

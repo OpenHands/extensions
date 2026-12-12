@@ -9,6 +9,11 @@
     "maintainer": "OpenHands",
     "homepage": "https://github.com/OpenHands/extensions"
   },
+  "catalogs": {
+    "mcp": "integrations/catalog/*.json",
+    "app": "apps/catalog.json",
+    "automation": "automations/catalog/*/manifest.json"
+  },
   "plugins": [
     {
       "name": "agent-creator",

@@ -243,7 +243,7 @@ def test_daily_workflow_entries_are_locally_installable():
     with the connectivity details its Test-connection probe relies on."""
     entries = {e["id"]: e for e in load_catalog_entries("integrations/catalog")}
 
-    for entry_id, option_id in (("github", "api"), ("linear", "api-key"), ("slack", "api")):
+    for entry_id, option_id in (("github", "api"), ("linear", "api-key"), ("slack", "user-token")):
         entry = entries[entry_id]
         assert entry["docsUrl"].startswith("https://")
         option = _installable_option(entry)
@@ -260,12 +260,10 @@ def test_daily_workflow_entries_are_locally_installable():
     assert linear["transport"]["url"] == "https://mcp.linear.app/mcp"
 
     slack = _installable_option(entries["slack"])
-    assert slack["transport"]["kind"] == "stdio"
-    assert slack["transport"]["command"] == "npx"
-    required_env = {
-        field["key"] for field in slack["transport"]["envFields"] if field.get("required")
-    }
-    assert required_env == {"SLACK_TEAM_ID", "SLACK_BOT_TOKEN"}
+    assert slack["transport"]["kind"] == "shttp"
+    assert slack["transport"]["url"] == "https://mcp.slack.com/mcp"
+    assert slack["auth"]["strategy"] == "bearer"
+    assert slack["auth"]["credentialSecretName"] == "SLACK_MCP_USER_TOKEN"
 
 
 def test_daily_workflow_entries_state_scopes_and_setup_paths():
@@ -289,7 +287,59 @@ def test_daily_workflow_entries_state_scopes_and_setup_paths():
         "channels:read",
         "chat:write",
         "reactions:write",
+        "search:read.public",
         "users:read",
-        "users.profile:read",
     ):
-        assert scope in slack_hint, f"slack installHint missing bot scope {scope}"
+        assert scope in slack_hint, f"slack installHint missing user-token scope {scope}"
+    assert "https://docs.slack.dev/ai/slack-mcp-server/" in slack_hint
+
+
+def test_linear_offers_oauth_sign_in_through_its_mcp_server():
+    """mcp.linear.app rejects every request that carries no credential, so an
+    install without an API key has to go through OAuth. Install dialogs only run
+    the OAuth flow the MCP server drives itself (discovery and dynamic client
+    registration) and skip an option that lists provider endpoints, so Linear
+    needs an option of that kind, ahead of the API key one (OHE-4440)."""
+    # Arrange
+    linear = next(
+        entry
+        for entry in load_catalog_entries("integrations/catalog")
+        if entry["id"] == "linear"
+    )
+
+    # Act
+    options = {option["id"]: option for option in linear["connectionOptions"]}
+
+    # Assert
+    assert list(options) == ["oauth", "mcp", "api-key"]
+    assert options["mcp"]["provider"] == "mcp"
+    assert options["mcp"]["transport"] == {
+        "kind": "shttp",
+        "url": "https://mcp.linear.app/mcp",
+    }
+    assert options["mcp"]["auth"] == {
+        "strategy": "oauth2",
+        "oauth": {"clientAuthentication": "none"},
+    }
+
+
+def test_linear_api_key_option_requires_the_key():
+    """Outside OAuth, mcp.linear.app answers 401 to a request without a
+    credential, so the API key option must not present its key as optional
+    (OHE-4440)."""
+    # Arrange
+    linear = next(
+        entry
+        for entry in load_catalog_entries("integrations/catalog")
+        if entry["id"] == "linear"
+    )
+
+    # Act
+    api_key = next(
+        option for option in linear["connectionOptions"] if option["id"] == "api-key"
+    )
+
+    # Assert
+    assert not api_key["transport"].get("apiKeyOptional")
+    assert not api_key["auth"].get("apiKeyOptional")
+    assert "optional" not in api_key["auth"]["credentialHelp"].lower()

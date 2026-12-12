@@ -10,6 +10,7 @@ untrusted archive, removing it again, and keeping one repository's state apart
 from another's.
 """
 
+import base64
 import io
 import json
 import os
@@ -112,14 +113,20 @@ class TestPrepareRepository(_CheckoutTestCase):
         with patch("urllib.request.urlopen", return_value=_FakeResponse(payload)):
             return main._prepare_repository("token", "owner/repo", 7, "0123456789abcdef")
 
-    def test_extracts_files_under_the_checkout(self):
+    def test_extracts_files_into_a_subdirectory_of_the_workspace(self):
         checkout = self._prepare([
             (f"{ARCHIVE_ROOT}/README.md", "file", "hello"),
+            (f"{ARCHIVE_ROOT}/.openhands", "dir", None),
+            (f"{ARCHIVE_ROOT}/.openhands/hooks.json", "file", "{}"),
             (f"{ARCHIVE_ROOT}/src", "dir", None),
             (f"{ARCHIVE_ROOT}/src/app.py", "file", "print(1)\n"),
         ])
-        self.assertEqual((checkout / "README.md").read_text(), "hello")
-        self.assertEqual((checkout / "src" / "app.py").read_text(), "print(1)\n")
+        tree = checkout / main.REVIEW_CHECKOUT_DIR
+        self.assertEqual((tree / "README.md").read_text(), "hello")
+        self.assertEqual((tree / "src" / "app.py").read_text(), "print(1)\n")
+        # The workspace root holds nothing from the pull request, so the agent
+        # runtime cannot load the pull request's plugins, hooks or skills.
+        self.assertEqual([path.name for path in checkout.iterdir()], [main.REVIEW_CHECKOUT_DIR])
         self.assertTrue(checkout.is_relative_to(main._checkouts_root()))
 
     def test_symlinks_are_skipped_not_materialised(self):
@@ -127,8 +134,9 @@ class TestPrepareRepository(_CheckoutTestCase):
             (f"{ARCHIVE_ROOT}/real.txt", "file", "data"),
             (f"{ARCHIVE_ROOT}/escape", "symlink", "../../../../etc/passwd"),
         ])
-        self.assertTrue((checkout / "real.txt").is_file())
-        self.assertFalse((checkout / "escape").exists())
+        tree = checkout / main.REVIEW_CHECKOUT_DIR
+        self.assertTrue((tree / "real.txt").is_file())
+        self.assertFalse((tree / "escape").exists())
 
     def test_path_traversal_is_rejected_and_cleaned_up(self):
         with self.assertRaises(RuntimeError):
@@ -305,6 +313,7 @@ class TestClaimBeforeReview(_CheckoutTestCase):
         create = create or (lambda *a, **k: "conv-1")
         with (
             patch.object(main, "_prepare_repository", side_effect=prepare),
+            patch.object(main, "_load_repo_review_guide", return_value=None),
             patch.object(
                 main,
                 "_get_agent_dict",
@@ -538,27 +547,30 @@ class TestRepoReviewGuide(unittest.TestCase):
             "deletions": 2,
         }
 
-    def test_reads_the_guide_when_present(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            guide_dir = root / ".agents" / "skills"
-            guide_dir.mkdir(parents=True)
-            (guide_dir / "custom-codereview-guide.md").write_text("# Guide\nApprove freely.")
-            with patch.object(main, "REPO_REVIEW_GUIDE_PATH", ".agents/skills/custom-codereview-guide.md"):
-                text = main._load_repo_review_guide(root)
-            self.assertEqual(text, "# Guide\nApprove freely.")
+    def test_reads_the_guide_from_the_base_commit(self):
+        content = base64.b64encode(b"# Guide\nApprove freely.").decode()
+        with patch.object(main, "REPO_REVIEW_GUIDE_PATH", ".agents/skills/custom-codereview-guide.md"), \
+                patch.object(main, "_github_request", return_value=({"content": content}, {})) as request:
+            text = main._load_repo_review_guide("token", "owner/repo", "base-sha")
+        self.assertEqual(text, "# Guide\nApprove freely.")
+        request.assert_called_once_with(
+            "token",
+            "GET",
+            "/repos/owner/repo/contents/.agents/skills/custom-codereview-guide.md",
+            params={"ref": "base-sha"},
+        )
 
     def test_returns_none_when_absent(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            with patch.object(main, "REPO_REVIEW_GUIDE_PATH", ".agents/skills/custom-codereview-guide.md"):
-                self.assertIsNone(main._load_repo_review_guide(Path(tmp)))
+        missing = urllib.error.HTTPError("url", 404, "Not Found", {}, None)
+        with patch.object(main, "REPO_REVIEW_GUIDE_PATH", ".agents/skills/custom-codereview-guide.md"), \
+                patch.object(main, "_github_request", side_effect=missing):
+            self.assertIsNone(main._load_repo_review_guide("token", "owner/repo", "base-sha"))
 
     def test_empty_path_disables(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "guide.md").write_text("irrelevant")
-            with patch.object(main, "REPO_REVIEW_GUIDE_PATH", ""):
-                self.assertIsNone(main._load_repo_review_guide(root))
+        with patch.object(main, "REPO_REVIEW_GUIDE_PATH", ""), \
+                patch.object(main, "_github_request") as request:
+            self.assertIsNone(main._load_repo_review_guide("token", "owner/repo", "base-sha"))
+        request.assert_not_called()
 
     def test_guide_text_is_injected_into_the_prompt(self):
         pr = self._pr()
