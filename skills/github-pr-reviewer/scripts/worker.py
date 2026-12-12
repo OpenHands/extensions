@@ -81,8 +81,10 @@ class ReviewIntake:
         if not pending:
             return
         if self._maximum is None:
-            self._maximum = pending[0]["config"].get(
-                "max_new_per_run", workflow.MAX_NEW_PER_RUN
+            # The record carries config.json as github_client read it, without
+            # load_config's coercion, so a host's quoted "4" is still a string.
+            self._maximum = workflow.parse_max_new_per_run(
+                pending[0]["config"].get("max_new_per_run", workflow.MAX_NEW_PER_RUN)
             )
         failures = []
         for record in sorted(
