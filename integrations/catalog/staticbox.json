@@ -1,0 +1,49 @@
+{
+  "id": "staticbox",
+  "name": "StaticBox",
+  "description": "Open pages, run staging checks, and inspect results in a hosted Chrome profile that persists between sessions.",
+  "categories": [
+    "Engineering"
+  ],
+  "appUrl": "https://staticbox.co",
+  "docsUrl": "https://staticbox.co/docs?ref=openhands_catalog",
+  "logoUrl": "https://staticbox.co/favicon.svg",
+  "keywords": [
+    "browser",
+    "chrome",
+    "staging",
+    "qa",
+    "browser automation"
+  ],
+  "notes": "The hosted MCP endpoint supports OAuth 2.1 with PKCE and dynamic client registration. Users can also create an agent key from the Connect panel of their StaticBox browser.",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://staticbox.co/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "clientAuthentication": "none"
+        }
+      }
+    },
+    {
+      "id": "api",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://staticbox.co/mcp"
+      },
+      "auth": {
+        "strategy": "bearer",
+        "credentialLabel": "StaticBox agent key",
+        "credentialHelp": "Open your StaticBox browser, select Connect, and create an agent key.",
+        "credentialSecretName": "STATICBOX_API_KEY"
+      }
+    }
+  ]
+}
