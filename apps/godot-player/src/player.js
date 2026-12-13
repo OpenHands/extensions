@@ -1,7 +1,7 @@
 // BUILD_ASSETS is replaced with the compressed web export by build.mjs.
 const assets = BUILD_ASSETS;
 
-// Runs in the game frame. This is not a Canvas host security boundary.
+// The app owns this game frame. Canvas v1 does not provide isolation for game packs.
 async function boot() {
   const status = document.querySelector('output');
   async function unpack(base64) {
@@ -58,7 +58,7 @@ export function activate(host) {
       .oh-godot iframe {display:block;width:100%;aspect-ratio:8/5;border:0;border-radius:12px;background:#09101a;margin:12px 0}
       .oh-godot button,.oh-godot input::file-selector-button {padding:8px 14px;border-radius:8px;background:var(--oh-surface-raised,#2c313f);border:1px solid var(--oh-border,#4b5468);color:var(--oh-foreground,#eef2f7);cursor:pointer}
       .oh-godot input {max-width:100%}.oh-godot footer {font-size:.9rem;color:var(--oh-muted,#a3b0c4)}
-    </style><header><div><small>GODOT PLAYER &nbsp;/&nbsp; WEB RUNTIME</small><h1>Periapsis</h1></div><button type="button">Restart demo</button></header><div class="screen"></div><footer><span>Space or tap to transmit when the satellite reaches the amber arc.</span><label>Open trusted .pck <input type="file" accept=".pck"></label></footer>`;
+    </style><header><div><small>GODOT PLAYER &nbsp;/&nbsp; WEB RUNTIME</small><h1>Periapsis</h1></div><button type="button">Restart demo</button></header><div class="screen"></div><footer><span>Space or tap to transmit when the satellite reaches the amber arc.</span><label>Open trusted .pck <input type="file" accept=".pck" aria-describedby="oh-godot-pack-trust"></label></footer><p id="oh-godot-pack-trust">Only open packs you built or trust. Agent Canvas does not provide a sandbox for game packs.</p>`;
     const screen = root.querySelector('.screen');
     const input = root.querySelector('input');
     function play(file) {
