@@ -1,0 +1,33 @@
+{
+  "id": "giky-api",
+  "name": "Giky API",
+  "description": "Discover image, video, music, and voice models and inspect input schemas before building generation workflows.",
+  "categories": [
+    "AI",
+    "Developer tools"
+  ],
+  "appUrl": "https://gikyapi.com/",
+  "docsUrl": "https://gikyapi.com/docs/mcp/",
+  "keywords": [
+    "models",
+    "media",
+    "image",
+    "video",
+    "music",
+    "voice"
+  ],
+  "connectionOptions": [
+    {
+      "id": "none",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://gikyapi.com/mcp"
+      },
+      "auth": {
+        "strategy": "none"
+      }
+    }
+  ],
+  "installHint": "Use list_models and get_model for anonymous model discovery. The hosted server also advertises account task operations that require a Giky API key. Creating a task can use credits."
+}
