@@ -1,0 +1,74 @@
+{
+  "id": "roam",
+  "name": "Roam",
+  "description": "Search meetings and chats, read Magic Minutes summaries and transcripts, and post messages in your Roam virtual office.",
+  "categories": [
+    "Communication",
+    "Meetings"
+  ],
+  "appUrl": "https://ro.am",
+  "docsUrl": "https://developer.ro.am/docs/integrations/mcp",
+  "notes": "Uses Roam's hosted MCP server. It supports OAuth discovery with Dynamic Client Registration (public clients with PKCE S256), and a Roam personal access token as a bearer token. OAuth and personal access tokens act as the individual user.",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://ro.am/oauth/authorize",
+          "tokenUrl": "https://ro.am/oauth/token",
+          "registrationUrl": "https://ro.am/oauth/register",
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://api.ro.am/mcp"
+          },
+          "additionalTokenParams": {
+            "resource": "https://api.ro.am/mcp"
+          }
+        }
+      },
+      "transport": {
+        "kind": "shttp",
+        "url": "https://api.ro.am/mcp"
+      }
+    },
+    {
+      "id": "mcp",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://api.ro.am/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "clientAuthentication": "none"
+        }
+      }
+    },
+    {
+      "id": "api-key",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://api.ro.am/mcp"
+      },
+      "auth": {
+        "strategy": "bearer",
+        "credentialLabel": "Roam personal access token",
+        "credentialPlaceholder": "rmp-...",
+        "credentialHelp": "In Roam, open User Settings > Developer, click Create Personal Access Token and select the scopes the tools you use need ([Roam's MCP docs](https://developer.ro.am/docs/integrations/mcp) list them). Sent as Authorization: Bearer <token>."
+      }
+    }
+  ],
+  "logoUrl": "https://ro.am/website/apple-touch-icon-180x180.png",
+  "keywords": [
+    "meetings",
+    "chat",
+    "transcripts",
+    "virtual office"
+  ],
+  "installHint": "Prefer the OAuth MCP connection. By default a Roam admin approves each new MCP connection: until then Roam lists its tools but every tool call returns an error saying approval is needed, and the same connection works once approved. A personal access token is the option to use for least-privilege scopes."
+}
