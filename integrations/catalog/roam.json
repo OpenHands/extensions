@@ -1,7 +1,7 @@
 {
   "id": "roam",
   "name": "Roam",
-  "description": "Search meetings and chats, read Magic Minutes summaries and transcripts, and post messages in your Roam virtual office.",
+  "description": "Search meetings and chats, read Magic Minutes meeting summaries and transcripts, and post messages in your Roam virtual office.",
   "categories": [
     "Communication",
     "Meetings"
