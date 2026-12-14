@@ -1,0 +1,66 @@
+{
+  "id": "socialmediascraper",
+  "name": "Social Media Data APIs",
+  "description": "Public social-media profiles, video search, comments, available transcripts, ad-library and GitHub repository data from Social Media Scraper.",
+  "categories": [
+    "Data & Analytics",
+    "Research"
+  ],
+  "appUrl": "https://socialmediascraper.org/",
+  "docsUrl": "https://socialmediascraper.org/mcp/",
+  "notes": "Retrieval consumes existing prepaid website balance; each new result page is billed separately. Catalog, exact-input validation, quotes and usage/status checks do not make a paid retrieval. Public data only; no publishing, private messages or account top-ups.",
+  "keywords": [
+    "social media",
+    "api",
+    "research",
+    "youtube",
+    "tiktok",
+    "instagram",
+    "reddit",
+    "transcripts"
+  ],
+  "installHint": "Prefer website OAuth sign-in. Existing customers may alternatively use their own API key as a bearer credential. Approve an exact USD quote and total retrieval budget before starting a query.",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://socialmediascraper.org/oauth/authorize",
+          "tokenUrl": "https://socialmediascraper.org/oauth/token",
+          "registrationUrl": "https://socialmediascraper.org/oauth/register",
+          "scopes": [
+            "social:read"
+          ],
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://socialmediascraper.org/mcp"
+          },
+          "additionalTokenParams": {
+            "resource": "https://socialmediascraper.org/mcp"
+          }
+        }
+      },
+      "transport": {
+        "kind": "shttp",
+        "url": "https://socialmediascraper.org/mcp"
+      }
+    },
+    {
+      "id": "api-key",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://socialmediascraper.org/mcp"
+      },
+      "auth": {
+        "strategy": "bearer",
+        "credentialLabel": "Social Media Scraper API key",
+        "credentialPlaceholder": "Paste your existing API key",
+        "credentialHelp": "Create an account and manage your API keys at https://socialmediascraper.org/mcp/. Sent as Authorization: Bearer <token>. The connection uses the key's existing operation permissions, balance and limits."
+      }
+    }
+  ]
+}
