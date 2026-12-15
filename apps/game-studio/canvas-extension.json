@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "game-studio",
+  "display_name": "Game Studio",
+  "version": "0.6.2",
+  "description": "Describe a game and watch the agent build it with Godot, with the chat beside the live game, or play it in a Game tab beside the conversation.",
+  "entrypoint": "extension.js",
+  "icon": "icon.svg",
+  "contributes": {
+    "pages": [
+      {
+        "id": "studio",
+        "title": "Game Studio",
+        "path": "/studio",
+        "nav_label": "Game Studio",
+        "description": "Build a game with the agent, its chat beside the live game."
+      }
+    ]
+  }
+}

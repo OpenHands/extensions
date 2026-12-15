@@ -1,0 +1,32 @@
+name: Game Studio App
+
+on:
+  pull_request:
+    paths:
+      - "apps/game-studio/**"
+      - "skills/canvas-extension-api/scripts/validate-extension.mjs"
+      - ".github/workflows/game-studio-app.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/game-studio/**"
+      - ".github/workflows/game-studio-app.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/game-studio/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: apps/game-studio
+      - run: npm test
+        working-directory: apps/game-studio
+      - run: node skills/canvas-extension-api/scripts/validate-extension.mjs apps/game-studio
