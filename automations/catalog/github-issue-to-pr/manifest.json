@@ -17,7 +17,7 @@
   },
   "popularityRank": 95,
   "estimatedSetupMinutes": 4,
-  "exampleImplementation": "A scheduled scanner selects every ready issue and each pull request whose exact head failed review. It submits one idempotent subject turn for each item. The profile-backed agent then clones the repository in its own runtime, implements or revises the change, tests it, pushes it, and requests independent review.",
+  "exampleImplementation": "A scheduled scanner selects every ready issue and each pull request whose exact head carries a trusted native changes-requested review from the configured reviewer account or a failing software-factory/review commit status. It submits one idempotent subject turn for each item. The profile-backed agent then clones the repository in its own runtime, implements or revises the change, tests it, pushes it, and requests independent review.",
   "impact": {
     "basis": "completed-runs",
     "one": "1 issue sweep completed",
@@ -93,6 +93,17 @@
             }
           ]
         },
+        "triggerReviewer": {
+          "type": "text",
+          "label": "Trusted reviewer",
+          "help": "GitHub login whose exact-head native pull request reviews ending with the canonical changes-requested verdict trigger revisions (for example, all-hands-bot or a GitHub App bot login such as my-app[bot]).",
+          "default": "all-hands-bot",
+          "required": true,
+          "constraints": {
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
         "githubTokenSecret": {
           "type": "text",
           "label": "GitHub token secret",
@@ -103,7 +114,7 @@
       }
     },
     "bundle": {
-      "version": "1.2.4",
+      "version": "1.2.5",
       "entrypoint": "python3 worker.py",
       "timeout": 300,
       "files": {
@@ -117,10 +128,11 @@
         "trigger_label": "{{form.triggerLabel}}",
         "branch_prefix": "{{form.branchPrefix}}",
         "pull_request_mode": "{{form.pullRequestMode}}",
+        "trigger_reviewer": "{{form.triggerReviewer}}",
         "github_token_secret": "{{form.githubTokenSecret}}"
       }
     },
-    "message": "Configure the repositories, labels, branch prefix, pull request mode, agent profile, and schedule."
+    "message": "Configure the repositories, labels, branch prefix, pull request mode, trusted reviewer, agent profile, and schedule."
   },
-  "version": "1.2.3"
+  "version": "1.2.4"
 }

@@ -362,3 +362,15 @@ def test_event_only_station_fields_do_not_raise(factory):
     assert factory._fields(entry) == entry["setup"]["form"]["args"]
     with pytest.raises(factory.FactoryError, match="no listed station has field"):
         factory._overrides({"qa-changes": entry}, ["reviewTone=thorough"], ["qa-changes"])
+
+
+def test_trigger_reviewer_override_propagates_to_reviewer_and_developer(factory):
+    stations = ["github-pr-reviewer", "github-issue-to-pr"]
+    entries = {station: _entry(station) for station in stations}
+    overrides = factory._overrides(
+        entries, ["triggerReviewer=factory-reviewer[bot]"], stations
+    )
+    for station in stations:
+        values = factory._form_values(entries[station], ["acme/api"], overrides[station])
+        config = factory._create_body(entries[station], values, ["acme/api"])["template"]["config"]
+        assert config["trigger_reviewer"] == "factory-reviewer[bot]"
