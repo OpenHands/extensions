@@ -73,6 +73,9 @@ export class Live {
     // refreshed on the status TTL above; this keeps parked cards from
     // re-polling on every board render.
     this.spends = new TtlCache(60 * 1000);
+    // Whether a conversation still exists. Longer than the status TTL because
+    // a deleted conversation is a fact about the past, not a live signal.
+    this.missing = new TtlCache(60 * 1000);
     this.inFlight = new Set();
   }
 
@@ -217,7 +220,10 @@ export class Live {
       this.inFlight.add(key);
       this.fetchActionSummary(convId)
         .then((value) => this.summaries.set(convId, value))
-        .catch(() => this.summaries.set(convId, this.summaries.peek(convId) ?? null))
+        .catch((err) => {
+          if (isNotFound(err)) this.markMissing(convId);
+          else this.summaries.set(convId, this.summaries.peek(convId) ?? null);
+        })
         .finally(() => this.inFlight.delete(key));
     }
     return this.summaries.peek(convId) ?? null;
@@ -240,14 +246,49 @@ export class Live {
         else this.models.set(convId, this.models.peek(convId) ?? null);
         this.statuses.set(convId, conv?.execution_status || null);
         this.spends.set(convId, conversationSpend(conv), sticky);
+        this.missing.set(convId, false);
       })
       // A failed refetch keeps the last known values rather than blanking them.
-      .catch(() => {
+      .catch((err) => {
+        if (isNotFound(err)) {
+          this.markMissing(convId);
+          return;
+        }
         this.models.set(convId, this.models.peek(convId) ?? null);
         this.statuses.set(convId, this.statuses.peek(convId) ?? null);
         this.spends.set(convId, this.spends.peek(convId) ?? null);
       })
       .finally(() => this.inFlight.delete(key));
+  }
+
+  /* The conversation is gone. Everything cached about it describes a worker
+     that no longer exists, so it is dropped rather than replayed: a card must
+     not keep pulsing from the metadata of a deleted conversation, and a
+     cleanup action must not be refused on its behalf. */
+  markMissing(convId) {
+    this.missing.set(convId, true);
+    this.models.set(convId, null);
+    this.statuses.set(convId, null);
+    this.spends.set(convId, null);
+    this.summaries.set(convId, null);
+  }
+
+  /** Fresh, uncached look at one conversation, for the destructive-action guard.
+
+      Returns {status, missing, error}: `missing` is a conversation that no
+      longer exists, `error` a lookup that failed, which the guard treats as
+      "cannot prove this worker is idle". */
+  async probeConversation(convId) {
+    try {
+      const conv = await this.host.agentServer.request({
+        path: `/api/conversations/${convId}?include_skills=false`,
+        headers: { "Cache-Control": "no-cache" },
+      });
+      return { status: conv?.execution_status || null, missing: false, error: null };
+    } catch (err) {
+      if (isNotFound(err)) return { status: null, missing: true, error: null };
+      return { status: null, missing: false, error: err?.message || String(err) };
+    }
   }
 
   /** Cached model name. Terminal tickets are sticky: never refetched. */
@@ -277,6 +318,15 @@ export class Live {
     return this.spends.peek(convId) ?? null;
   }
 
+  /** Whether the conversation behind a ticket still exists. */
+  conversationMissing(convId) {
+    if (!convId) return false;
+    const cached = this.missing.get(convId);
+    if (cached !== undefined) return cached;
+    this.refreshConversation(convId, false);
+    return this.missing.peek(convId) ?? false;
+  }
+
   /** The agent server's LLM profiles, for the request-settings picker. */
   async llmProfiles() {
     const res = await this.host.agentServer.request({ path: "/api/profiles" });
@@ -301,6 +351,9 @@ export class Live {
       conversation_url: t.conversation_id
         ? `${canvasBase}/conversations/${t.conversation_id}`
         : null,
+      conversation_missing: t.conversation_id
+        ? this.conversationMissing(t.conversation_id)
+        : false,
       latest_action:
         t.status === "in_progress" && t.conversation_id
           ? this.latestAction(t.conversation_id)
