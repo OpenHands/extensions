@@ -209,7 +209,7 @@ export function activate(host) {
     }
     const save = saves.get(boardId);
 
-    /* Saving also stamps meta.json with the update time (which orders the
+    /* Saving also stamps the metadata with the update time (which orders the
        board list), at most once a minute per mount. The first save of a
        board that has no metadata yet creates it. */
     const refreshMeta = async () => {

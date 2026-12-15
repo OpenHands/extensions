@@ -14,7 +14,7 @@ export { serializeAsJSON };
 const UI_OPTIONS = {
   canvasActions: {
     // Excalidraw's own load/save dialogs target the user's disk; the App
-    // persists boards on the Agent Server instead.
+    // persists boards itself instead.
     loadScene: false,
     saveToActiveFile: false,
   },

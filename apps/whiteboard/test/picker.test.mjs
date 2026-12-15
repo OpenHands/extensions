@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseHTML } from "linkedom";
 import { createBoardPicker } from "../src/picker.js";
+import { BoardStore } from "../src/store.js";
+import { fakeStorage } from "./fake-storage.mjs";
 
 const { document } = parseHTML("<!doctype html><html><body></body></html>");
 globalThis.document = document;
@@ -10,19 +12,19 @@ document.defaultView.HTMLInputElement.prototype.select ??= () => {};
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function fakeStore(boards) {
+function fakeStore(boards, skipped = []) {
   const calls = [];
   return {
     calls,
     async list() { calls.push(["list"]); return boards; },
+    async notImported() { return skipped; },
     async create(title) { calls.push(["create", title]); return { id: "new-board-abcd", title }; },
     async rename(id, title) { calls.push(["rename", id, title]); return { id, title }; },
     async archive(id) { calls.push(["archive", id]); return { id, archived: true }; },
   };
 }
 
-function setup(boards = [{ id: "other", title: "Other" }]) {
-  const store = fakeStore(boards);
+function setup(boards = [{ id: "other", title: "Other" }], store = fakeStore(boards)) {
   const opened = [];
   const archived = [];
   const picker = createBoardPicker({
@@ -105,6 +107,37 @@ describe("board picker", () => {
     submit($(".whiteboard-picker__form"));
     await settle();
     assert.match($('[role="alert"]').textContent, /disk full/);
+    picker.dispose();
+  });
+
+  it("names the Agent Server boards that could not be copied", async () => {
+    const { $, $$, picker } = setup([], fakeStore([], [
+      { id: "photos", title: "Photos", reason: "An image on this board is 1.5 MiB, over the 1 MiB that App storage keeps per image." },
+    ]));
+    $(".whiteboard-picker__trigger").click();
+    await settle();
+    assert.deepEqual($$(".whiteboard-picker__item").map((item) => item.textContent), ["Default"]);
+    assert.match($$(".whiteboard-picker__list .whiteboard-picker__note").at(-1).textContent,
+      /Not copied from the Agent Server: “Photos”\. An image on this board is 1\.5 MiB.*Agent Server's \.openhands\/apps\/whiteboard\/boards\/photos folder\./);
+    picker.dispose();
+  });
+
+  it("shows a rejected storage write and keeps the old title", async () => {
+    let failing = false;
+    const { storage } = fakeStorage({ fail: (op) => (failing && op === "set" ? new Error("Storage quota exceeded") : null) });
+    const store = new BoardStore({ backend: { id: "cloud", kind: "cloud", orgId: "o" }, storage });
+    await store.rename("default", "Default");
+    const { $, $$, submit, picker } = setup([], store);
+    failing = true;
+    $(".whiteboard-picker__trigger").click();
+    $$(".whiteboard-picker__link").find((b) => b.textContent === "Rename board").click();
+    $(".whiteboard-picker__actions .whiteboard-picker__input").value = "Ideas";
+    submit($(".whiteboard-picker__actions form"));
+    await settle();
+    await settle();
+    assert.match($('.whiteboard-picker__actions [role="alert"]').textContent, /Storage quota exceeded/);
+    assert.match($(".whiteboard-picker__trigger").textContent, /Default/);
+    assert.equal((await store.readMeta("default")).title, "Default");
     picker.dispose();
   });
 
