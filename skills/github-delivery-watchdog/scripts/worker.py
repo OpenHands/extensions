@@ -60,7 +60,7 @@ class DeliveryWatchdog(GitHubRepository):
             value == "success" for value in statuses.values()
         ) or not self.ci_passed(sha):
             return None
-        comparison = self.gh("GET", f"/compare/{pr['base']['sha']}...{sha}")
+        comparison = self.gh("GET", f"/compare/{self.base_branch}...{sha}")
         if comparison["status"] in ("behind", "diverged") and comparison.get(
             "behind_by", 0
         ):

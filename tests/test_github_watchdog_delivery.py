@@ -231,3 +231,44 @@ def test_native_actions_rerun_keeps_its_run_identity(tmp_path, monkeypatch):
     }
     run.gh = lambda *args: {"workflow_runs": [result], "total_count": 1}
     assert run.ci_passed("sha")
+
+
+def test_watchdog_compares_against_the_base_branch_not_the_recorded_sha(
+    tmp_path, monkeypatch
+):
+    # GitHub does not advance a PR's recorded base sha when the base branch
+    # moves, so comparing against it never reports the PR as behind.
+    cls = worker("github-delivery-watchdog", tmp_path, monkeypatch).DeliveryWatchdog
+    run = object.__new__(cls)
+    run.config = {}
+    sha = "a" * 40
+    paths = []
+
+    def gh(method, path, body=None):
+        paths.append(path)
+        if path == "":
+            return {"default_branch": "main"}
+        if path == "/pulls/1":
+            return {
+                "state": "open",
+                "draft": False,
+                "mergeable": True,
+                "head": {"sha": sha, "ref": "openhands/issue-1"},
+                "base": {"ref": "main", "sha": "c" * 40},
+            }
+        if "/compare/" in path:
+            return {"status": "behind", "behind_by": 3}
+        return {}
+
+    run.gh = gh
+    run.statuses = lambda sha: {
+        "software-factory/tests": "success",
+        "software-factory/review": "success",
+    }
+    run.ci_passed = lambda sha: True
+
+    run.merge(1, sha)
+
+    assert f"/compare/main...{sha}" in paths
+    assert not any("c" * 40 in path for path in paths)
+    assert "/pulls/1/update-branch" in paths
