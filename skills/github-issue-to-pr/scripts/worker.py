@@ -174,6 +174,12 @@ class IssueToPR(GitHubRepository):
                 base_branch,
                 base_sha,
             )
+        release_inactive = getattr(self.dispatcher, "release_inactive", None)
+        if callable(release_inactive):
+            release_inactive(
+                f"{repository_id}:issue:",
+                (f"{repository_id}:issue:{number}" for number in issues),
+            )
 
 
 if __name__ == "__main__":

@@ -31,6 +31,9 @@ def _fake_kv(monkeypatch, state):
     def request(key, method, value=None):
         if method == "GET":
             return state.get(key)
+        if method == "DELETE":
+            state.pop(key, None)
+            return {}
         state[key] = value
         return {"key": key, "value": value}
 
@@ -411,6 +414,7 @@ def test_subjects_use_independent_kv_records(monkeypatch):
     assert set(state) == {
         _state_key("repo:issue:7"),
         _state_key("repo:issue:8"),
+        dispatcher._index_key,
     }
 
 
@@ -718,3 +722,476 @@ def test_cloud_error_retry_renders_the_prompt_for_its_conversation(monkeypatch):
 
     assert result["disposition"] == "retried"
     assert cloud.sent == [f"review as {current}"]
+
+
+def test_release_deletes_dispatcher_record_and_preserves_unrelated_state(monkeypatch):
+    state = {"unrelated-key": {"cursor": 5}, "review-provenance-1-2": {"model": "m"}}
+    _fake_kv(monkeypatch, state)
+    monkeypatch.setattr(agent_conversation, "_register_tools", lambda: None)
+    workspace = MagicMock()
+    workspace.__enter__.return_value = workspace
+    workspace.get_secrets.return_value = {}
+    monkeypatch.setattr(
+        agent_conversation, "RemoteWorkspace", lambda **kwargs: workspace
+    )
+    missing = agent_conversation.httpx.HTTPStatusError(
+        "missing",
+        request=MagicMock(),
+        response=MagicMock(status_code=404),
+    )
+    monkeypatch.setattr(
+        agent_conversation.RemoteConversation, "attach", MagicMock(side_effect=missing)
+    )
+    monkeypatch.setattr(
+        agent_conversation.RemoteConversation,
+        "create",
+        MagicMock(return_value=MagicMock()),
+    )
+
+    with _dispatcher(monkeypatch) as dispatcher:
+        first = dispatcher.deliver("repo:pr:7", "rev-1", "review")
+        assert _state_key("repo:pr:7") in state
+        released = dispatcher.release("repo:pr:7")
+
+    assert released is True
+    assert _state_key("repo:pr:7") not in state
+    assert state["unrelated-key"] == {"cursor": 5}
+    assert state["review-provenance-1-2"] == {"model": "m"}
+
+    # Reopening the same subject still attaches to the same deterministic conversation ID.
+    conversation = MagicMock()
+    conversation.state.execution_status = ConversationExecutionStatus.FINISHED
+    attach = MagicMock(return_value=conversation)
+    monkeypatch.setattr(agent_conversation.RemoteConversation, "attach", attach)
+    with _dispatcher(monkeypatch) as dispatcher:
+        reopened = dispatcher.deliver("repo:pr:7", "rev-2", "review again")
+
+    assert reopened["conversation_id"] == first["conversation_id"]
+    assert reopened["disposition"] == "resumed"
+    attach.assert_called_once()
+    assert str(attach.call_args.args[1]) == first["conversation_id"]
+
+
+def test_release_inactive_prunes_only_terminal_subjects_for_prefix(monkeypatch):
+    state = {"unrelated": {"ok": True}}
+    _fake_kv(monkeypatch, state)
+    monkeypatch.setattr(agent_conversation, "_register_tools", lambda: None)
+    workspace = MagicMock()
+    workspace.__enter__.return_value = workspace
+    workspace.get_secrets.return_value = {}
+    monkeypatch.setattr(
+        agent_conversation, "RemoteWorkspace", lambda **kwargs: workspace
+    )
+    missing = agent_conversation.httpx.HTTPStatusError(
+        "missing",
+        request=MagicMock(),
+        response=MagicMock(status_code=404),
+    )
+    monkeypatch.setattr(
+        agent_conversation.RemoteConversation, "attach", MagicMock(side_effect=missing)
+    )
+    monkeypatch.setattr(
+        agent_conversation.RemoteConversation,
+        "create",
+        MagicMock(side_effect=[MagicMock(), MagicMock(), MagicMock()]),
+    )
+
+    with _dispatcher(monkeypatch) as dispatcher:
+        dispatcher.deliver("100:pr:1", "rev-1", "p1")
+        dispatcher.deliver("100:pr:2", "rev-1", "p2")
+        dispatcher.deliver("200:pr:1", "rev-1", "other-repo")
+        released = dispatcher.release_inactive("100:pr:", {"100:pr:2"})
+
+    assert released == ["100:pr:1"]
+    assert _state_key("100:pr:1") not in state
+    assert _state_key("100:pr:2") in state
+    assert _state_key("200:pr:1") in state
+    assert state["unrelated"] == {"ok": True}
+
+
+def test_dispatcher_bounds_retained_records_by_lru_and_preserves_active_dedupe(
+    monkeypatch,
+):
+    state = {"unrelated": {"keep": True}}
+    _fake_kv(monkeypatch, state)
+    monkeypatch.setattr(agent_conversation, "_register_tools", lambda: None)
+    workspace = MagicMock()
+    workspace.__enter__.return_value = workspace
+    workspace.get_secrets.return_value = {}
+    monkeypatch.setattr(
+        agent_conversation, "RemoteWorkspace", lambda **kwargs: workspace
+    )
+    missing = agent_conversation.httpx.HTTPStatusError(
+        "missing",
+        request=MagicMock(),
+        response=MagicMock(status_code=404),
+    )
+    monkeypatch.setattr(
+        agent_conversation.RemoteConversation, "attach", MagicMock(side_effect=missing)
+    )
+    monkeypatch.setattr(
+        agent_conversation.RemoteConversation,
+        "create",
+        MagicMock(side_effect=[MagicMock(), MagicMock(), MagicMock(), MagicMock()]),
+    )
+
+    monkeypatch.setenv("AGENT_SERVER_URL", "http://agent")
+    monkeypatch.setenv("SESSION_API_KEY", "session")
+    monkeypatch.setenv(
+        "AUTOMATION_AGENT_PROFILE_ID", "11111111-1111-4111-8111-111111111111"
+    )
+    monkeypatch.setenv(
+        "AUTOMATION_EVENT_PAYLOAD", json.dumps({"automation_id": "automation-1"})
+    )
+    with agent_conversation.AgentConversationDispatcher(max_records=2) as dispatcher:
+        dispatcher.deliver("repo:pr:1", "r1", "one")
+        dispatcher.deliver("repo:pr:2", "r1", "two")
+        dispatcher.deliver("repo:pr:3", "r1", "three")
+
+    assert _state_key("repo:pr:1") not in state
+    assert _state_key("repo:pr:2") in state
+    assert _state_key("repo:pr:3") in state
+    assert state["unrelated"] == {"keep": True}
+
+    # Retained active subjects still deduplicate repeated completed deliveries.
+    conversation = MagicMock()
+    conversation.state.execution_status = ConversationExecutionStatus.FINISHED
+    monkeypatch.setattr(
+        agent_conversation.RemoteConversation,
+        "attach",
+        MagicMock(return_value=conversation),
+    )
+    with agent_conversation.AgentConversationDispatcher(max_records=2) as dispatcher:
+        deduped = dispatcher.deliver("repo:pr:3", "r1", "three")
+        assert deduped["disposition"] == "deduplicated"
+
+
+def test_existing_accumulated_state_adopted_and_released(monkeypatch):
+    # Pre-existing record in KV with no index key yet.
+    state = {
+        _state_key("repo:issue:10"): {
+            "subject": "repo:issue:10",
+            "conversation_id": "22222222-2222-4222-8222-222222222222",
+            "delivery": "rev-1",
+            "head": "",
+        },
+        _state_key("repo:issue:11"): {
+            "subject": "repo:issue:11",
+            "conversation_id": "33333333-3333-4333-8333-333333333333",
+            "delivery": "rev-1",
+            "head": "",
+        },
+    }
+    _fake_kv(monkeypatch, state)
+    monkeypatch.setattr(agent_conversation, "_register_tools", lambda: None)
+    workspace = MagicMock()
+    workspace.__enter__.return_value = workspace
+    workspace.get_secrets.return_value = {}
+    monkeypatch.setattr(
+        agent_conversation, "RemoteWorkspace", lambda **kwargs: workspace
+    )
+    conversation = MagicMock()
+    conversation.state.execution_status = ConversationExecutionStatus.FINISHED
+    monkeypatch.setattr(
+        agent_conversation.RemoteConversation,
+        "attach",
+        MagicMock(return_value=conversation),
+    )
+
+    with _dispatcher(monkeypatch) as dispatcher:
+        # Repeated delivery for pre-existing unindexed subject still deduplicates and adopts it.
+        deduped = dispatcher.deliver("repo:issue:10", "rev-1", "work")
+        assert deduped["disposition"] == "deduplicated"
+        # Releasing a pre-existing unindexed subject still deletes its KV record.
+        dispatcher.release("repo:issue:11")
+
+    assert _state_key("repo:issue:10") in state
+    assert _state_key("repo:issue:11") not in state
+
+
+def test_dispatcher_enforces_per_value_index_byte_limit(monkeypatch):
+    state = {}
+    _fake_kv(monkeypatch, state)
+    monkeypatch.setattr(agent_conversation, "_register_tools", lambda: None)
+    workspace = MagicMock()
+    workspace.__enter__.return_value = workspace
+    workspace.get_secrets.return_value = {}
+    monkeypatch.setattr(
+        agent_conversation, "RemoteWorkspace", lambda **kwargs: workspace
+    )
+    missing = agent_conversation.httpx.HTTPStatusError(
+        "missing",
+        request=MagicMock(),
+        response=MagicMock(status_code=404),
+    )
+    monkeypatch.setattr(
+        agent_conversation.RemoteConversation, "attach", MagicMock(side_effect=missing)
+    )
+    monkeypatch.setattr(
+        agent_conversation.RemoteConversation,
+        "create",
+        MagicMock(side_effect=[MagicMock(), MagicMock(), MagicMock()]),
+    )
+    monkeypatch.setattr(agent_conversation, "_MAX_INDEX_BYTES", 80)
+
+    with _dispatcher(monkeypatch) as dispatcher:
+        dispatcher.deliver("repo:pr:11111111111111111111", "r1", "one")
+        dispatcher.deliver("repo:pr:22222222222222222222", "r1", "two")
+        dispatcher.deliver("repo:pr:33333333333333333333", "r1", "three")
+        index_bytes = len(json.dumps(state[dispatcher._index_key]).encode("utf-8"))
+
+    assert index_bytes <= 80
+    assert _state_key("repo:pr:11111111111111111111") not in state
+    assert _state_key("repo:pr:33333333333333333333") in state
+
+
+@pytest.mark.parametrize(
+    ("automation", "class_name", "prefix"),
+    [
+        ("github-pr-reviewer", "PullRequestReviewer", "123:pr:"),
+        ("github-issue-triage", "IssueTriage", "123:issue:"),
+        ("github-issue-to-pr", "IssueToPR", "123:issue:"),
+    ],
+)
+def test_all_consumers_release_terminal_subjects_via_real_workers(
+    tmp_path, monkeypatch, automation, class_name, prefix
+):
+    import sys
+    from github_automation_helpers import worker
+
+    module = worker(automation, tmp_path, monkeypatch)
+    dispatch_mod = sys.modules["agent_conversation"]
+    state = {"unrelated-kv": {"keep": True}}
+
+    def kv(key, method, value=None):
+        if method == "GET":
+            return state.get(key)
+        if method == "DELETE":
+            state.pop(key, None)
+            return {}
+        state[key] = value
+        return {"key": key, "value": value}
+
+    monkeypatch.setattr(dispatch_mod, "_kv_request", kv)
+    monkeypatch.setattr(dispatch_mod, "_register_tools", lambda: None)
+    monkeypatch.setenv("AGENT_SERVER_URL", "http://agent")
+    monkeypatch.setenv("SESSION_API_KEY", "session")
+    monkeypatch.setenv(
+        "AUTOMATION_AGENT_PROFILE_ID", "11111111-1111-4111-8111-111111111111"
+    )
+    monkeypatch.setenv(
+        "AUTOMATION_EVENT_PAYLOAD", json.dumps({"automation_id": "automation-1"})
+    )
+    workspace = MagicMock()
+    workspace.__enter__.return_value = workspace
+    workspace.get_secrets.return_value = {}
+    monkeypatch.setattr(dispatch_mod, "RemoteWorkspace", lambda **_: workspace)
+    missing = dispatch_mod.httpx.HTTPStatusError(
+        "missing", request=MagicMock(), response=MagicMock(status_code=404)
+    )
+    monkeypatch.setattr(
+        dispatch_mod.RemoteConversation, "attach", MagicMock(side_effect=missing)
+    )
+    monkeypatch.setattr(
+        dispatch_mod.RemoteConversation, "create", MagicMock(return_value=MagicMock())
+    )
+
+    dispatcher = dispatch_mod.AgentConversationDispatcher()
+    monkeypatch.delenv("AUTOMATION_EVENT_PAYLOAD", raising=False)
+    with dispatcher:
+        # Seed a closed subject (99) and an open subject (100).
+        dispatcher.deliver(f"{prefix}99", "rev-1", "closed work")
+        dispatcher.deliver(f"{prefix}100", "rev-1", "open work")
+
+        run = object.__new__(getattr(module, class_name))
+        run.repository = "owner/repo"
+        run.token = "token"
+        run.config = {}
+        run.dispatcher = dispatcher
+        run.gh = lambda method, path, body=None: (
+            {"id": 123, "default_branch": "main"}
+            if path == ""
+            else {"object": {"sha": "base-sha"}}
+        )
+        run.gh_pages = lambda path: (
+            [
+                {
+                    "number": 100,
+                    "title": "Open",
+                    "head": {"sha": "s1", "ref": "main"},
+                    "labels": [],
+                }
+            ]
+            if "pulls" in path
+            else []
+        )
+        run.open_issues = lambda: [
+            {
+                "number": 100,
+                "title": "Open",
+                "body": "open",
+                "labels": [],
+                "updated_at": "2026-01-01T00:00:00Z",
+            }
+        ]
+        run.dependencies_complete = lambda issue: True
+        if class_name == "PullRequestReviewer":
+            run.trigger_reviewer = "all-hands-bot"
+            run.github_login = "all-hands-bot"
+            run.structured_reviews = None
+            run.scan_intake = None
+            run._intake = MagicMock()
+            run._scan_candidates = lambda prs, label: []
+        elif class_name == "IssueTriage":
+            run._submit = lambda *args: None
+        elif class_name == "IssueToPR":
+            run.statuses = lambda sha: {}
+
+        run.run()
+
+    assert dispatcher._state_key(f"{prefix}99") not in state
+    assert dispatcher._state_key(f"{prefix}100") in state
+    assert state["unrelated-kv"] == {"keep": True}
+
+
+def test_deduplicated_deliveries_reuse_cached_index_without_repeated_gets(monkeypatch):
+    index_key = "agent-conversation-index-automation-1"
+    state = {
+        index_key: {"subjects": ["repo:pr:1", "repo:pr:2"]},
+        _state_key("repo:pr:1"): {
+            "subject": "repo:pr:1",
+            "conversation_id": "22222222-2222-4222-8222-222222222222",
+            "delivery": "rev-1",
+            "head": "sha-1",
+        },
+        _state_key("repo:pr:2"): {
+            "subject": "repo:pr:2",
+            "conversation_id": "33333333-3333-4333-8333-333333333333",
+            "delivery": "rev-1",
+            "head": "sha-2",
+        },
+    }
+    index_gets = 0
+
+    def kv(key, method, value=None):
+        nonlocal index_gets
+        if method == "GET":
+            if key == index_key:
+                index_gets += 1
+            return state.get(key)
+        if method == "DELETE":
+            state.pop(key, None)
+            return {}
+        state[key] = value
+        return {"key": key, "value": value}
+
+    monkeypatch.setattr(agent_conversation, "_kv_request", kv)
+    monkeypatch.setattr(agent_conversation, "_register_tools", lambda: None)
+    workspace = MagicMock()
+    workspace.__enter__.return_value = workspace
+    workspace.get_secrets.return_value = {}
+    monkeypatch.setattr(
+        agent_conversation, "RemoteWorkspace", lambda **kwargs: workspace
+    )
+    conversation = MagicMock()
+    conversation.state.execution_status = ConversationExecutionStatus.FINISHED
+    monkeypatch.setattr(
+        agent_conversation.RemoteConversation,
+        "attach",
+        MagicMock(return_value=conversation),
+    )
+
+    with _dispatcher(monkeypatch) as dispatcher:
+        assert dispatcher.deliver("repo:pr:1", "rev-1", "p1", head="sha-1")[
+            "disposition"
+        ] == "deduplicated"
+        assert dispatcher.deliver("repo:pr:2", "rev-1", "p2", head="sha-2")[
+            "disposition"
+        ] == "deduplicated"
+        assert dispatcher.deliver("repo:pr:1", "rev-1", "p1", head="sha-1")[
+            "disposition"
+        ] == "deduplicated"
+
+    assert index_gets == 1
+
+
+def test_index_update_retries_cas_conflict_without_losing_concurrent_subject(
+    monkeypatch,
+):
+    from urllib.error import HTTPError
+
+    index_key = "agent-conversation-index-automation-1"
+    version = 1
+    index_value = {"subjects": ["repo:pr:1"]}
+    conflict_injected = False
+    state_deletes: list[str] = []
+
+    def fake_http(key, method, value=None, query=""):
+        nonlocal version, index_value, conflict_injected
+        if key != index_key:
+            if method == "DELETE":
+                state_deletes.append(key)
+            return {}
+        if method == "GET":
+            return {"key": key, "value": index_value, "version": version}
+        if method == "PUT":
+            if not conflict_injected:
+                conflict_injected = True
+                # Simulate another worker adding repo:pr:2 concurrently.
+                index_value = {"subjects": ["repo:pr:1", "repo:pr:2"]}
+                version += 1
+                raise HTTPError(
+                    f"http://kv/{key}", 409, "Conflict", {}, None
+                )
+            assert query == f"if_version={version}"
+            index_value = value
+            version += 1
+            return {"key": key, "value": value, "version": version}
+        return {}
+
+    monkeypatch.setattr(agent_conversation, "_kv_http_request", fake_http)
+    monkeypatch.setenv("AGENT_SERVER_URL", "http://agent")
+    monkeypatch.setenv("SESSION_API_KEY", "session")
+    monkeypatch.setenv(
+        "AUTOMATION_AGENT_PROFILE_ID", "11111111-1111-4111-8111-111111111111"
+    )
+    monkeypatch.setenv(
+        "AUTOMATION_EVENT_PAYLOAD", json.dumps({"automation_id": "automation-1"})
+    )
+    dispatcher = agent_conversation.AgentConversationDispatcher(max_records=10)
+    dispatcher._record_subject("repo:pr:3")
+
+    assert index_value == {"subjects": ["repo:pr:1", "repo:pr:2", "repo:pr:3"]}
+    assert state_deletes == []
+
+
+def test_cloud_dead_sandbox_after_eviction_uses_fresh_uuid(monkeypatch):
+    state: dict[str, dict] = {}
+    _fake_kv(monkeypatch, state)
+    monkeypatch.delenv("AGENT_SERVER_URL", raising=False)
+    monkeypatch.setenv("SESSION_API_KEY", "session")
+    monkeypatch.setenv("OPENHANDS_CLOUD_API_URL", "https://cloud.example")
+    monkeypatch.setenv("OPENHANDS_API_KEY", "cloud-key")
+    monkeypatch.setenv(
+        "AUTOMATION_EVENT_PAYLOAD", json.dumps({"automation_id": "automation-1"})
+    )
+
+    started_ids: list[str] = []
+
+    class FakeCloud:
+        def get(self, conversation_id):
+            return {"id": str(conversation_id), "sandbox_status": "MISSING"}
+
+        def start(self, conversation_id, profile_id, title, prompt):
+            started_ids.append(str(conversation_id))
+
+    dispatcher = agent_conversation.AgentConversationDispatcher()
+    dispatcher._cloud = FakeCloud()
+    deterministic_id = str(dispatcher._conversation_id("repo:pr:42"))
+
+    result = dispatcher.deliver("repo:pr:42", "rev-2", "retry after eviction")
+
+    assert result["disposition"] == "created"
+    assert len(started_ids) == 1
+    assert started_ids[0] != deterministic_id
+    assert result["conversation_id"] == started_ids[0]
