@@ -1,0 +1,35 @@
+{
+  "id": "liliphant",
+  "name": "Liliphant",
+  "description": "Liliphant joins your meetings and remembers the work across all of them.",
+  "appUrl": "https://liliphant.com/",
+  "docsUrl": "https://liliphant.com/docs",
+  "notes": "OAuth (protected-resource metadata published); initialize and tools/list work without sign-in",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.liliphant.com/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://mcp.liliphant.com/oauth/6adaf55c8bc53ef2881b20c6/authorize",
+          "tokenUrl": "https://mcp.liliphant.com/oauth/6adaf55c8bc53ef2881b20c6/token",
+          "registrationUrl": "https://mcp.liliphant.com/oauth/6adaf55c8bc53ef2881b20c6/register",
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://mcp.liliphant.com/mcp"
+          },
+          "additionalTokenParams": {
+            "resource": "https://mcp.liliphant.com/mcp"
+          }
+        }
+      }
+    }
+  ],
+  "logoUrl": "https://storage.googleapis.com/stuff.thingsofbrand.com/liliphant.walkover.in/images/img1_liliphant.walkover.svg"
+}
