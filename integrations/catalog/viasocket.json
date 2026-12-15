@@ -1,0 +1,43 @@
+{
+  "id": "viasocket",
+  "name": "viaSocket",
+  "description": "Infrastructure for building apps and AI agents, with integrations, automation and AI capabilities.",
+  "categories": [
+    "AI Infrastructure",
+    "App & API Integrations",
+    "AI Agent Development",
+    "Workflow Automation",
+    "Backend Infrastructure",
+    "MCP & Developer Tools"
+  ],
+  "appUrl": "https://viasocket.com/",
+  "docsUrl": "https://viasocket.com/docs",
+  "notes": "OAuth (protected-resource metadata published); initialize and tools/list work without sign-in",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://connect.viasocket.com/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://connect.viasocket.com/oauth/6ad5f51905aed88d693395b6/authorize",
+          "tokenUrl": "https://connect.viasocket.com/oauth/6ad5f51905aed88d693395b6/token",
+          "registrationUrl": "https://connect.viasocket.com/oauth/6ad5f51905aed88d693395b6/register",
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://connect.viasocket.com/mcp"
+          },
+          "additionalTokenParams": {
+            "resource": "https://connect.viasocket.com/mcp"
+          }
+        }
+      }
+    }
+  ],
+  "logoUrl": "https://stuff.thingsofbrand.com/viasocket.com/images/imgf_logo-2.png"
+}
