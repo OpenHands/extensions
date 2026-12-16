@@ -1,0 +1,79 @@
+{
+  "id": "kling-ai",
+  "name": "Kling AI",
+  "description": "Create images and videos with Kling AI from OpenHands through the official remote MCP service.",
+  "categories": [
+    "AI",
+    "Image & video"
+  ],
+  "appUrl": "https://kling.ai",
+  "docsUrl": "https://kling.ai/app/mcp/guide",
+  "notes": "Official first-party MCP service. Global and China use separate endpoints and Kling accounts/credits; choose the option matching your account region.",
+  "keywords": [
+    "image generation",
+    "video generation",
+    "creative",
+    "global",
+    "china"
+  ],
+  "connectionOptions": [
+    {
+      "id": "global",
+      "provider": "mcp",
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://kling.ai/auth/authorize",
+          "tokenUrl": "https://kling.ai/auth/token",
+          "registrationUrl": "https://kling.ai/auth/register",
+          "scopes": [
+            "generation.create",
+            "generation.read",
+            "account.credit.read"
+          ],
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://kling.ai/mcp/plugin"
+          },
+          "additionalTokenParams": {
+            "resource": "https://kling.ai/mcp/plugin"
+          }
+        }
+      },
+      "transport": {
+        "kind": "shttp",
+        "url": "https://kling.ai/mcp/plugin"
+      }
+    },
+    {
+      "id": "china",
+      "provider": "mcp",
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://klingai.com/auth/authorize",
+          "tokenUrl": "https://klingai.com/auth/token",
+          "registrationUrl": "https://klingai.com/auth/register",
+          "scopes": [
+            "generation.create",
+            "generation.read",
+            "account.credit.read"
+          ],
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://klingai.com/mcp/plugin"
+          },
+          "additionalTokenParams": {
+            "resource": "https://klingai.com/mcp/plugin"
+          }
+        }
+      },
+      "transport": {
+        "kind": "shttp",
+        "url": "https://klingai.com/mcp/plugin"
+      }
+    }
+  ]
+}
