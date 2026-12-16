@@ -1,0 +1,41 @@
+{
+  "id": "testmu-embody",
+  "name": "TestMu Embody",
+  "description": "Lease a real iPhone, a real Android phone, an Android emulator, the iOS Simulator, a macOS VM or an Ubuntu desktop, drive it, and release it.",
+  "categories": [
+    "Engineering",
+    "Developer tools"
+  ],
+  "appUrl": "https://www.testmuai.com/embody/",
+  "docsUrl": "https://github.com/LambdaTest/embody",
+  "notes": "Uses TestMu AI's hosted TestMu Embody MCP server, so there is nothing to self-host. OAuth is handled by the server itself via browser sign-in with Dynamic Client Registration, so no client ID or client secret is required. The agent leases a machine with lease_create, sees it with look (screenshot plus UI tree), drives it with act, runs shell commands with exec on macOS, Linux and the Android emulator, installs builds with app_upload and app_control, reads device logs, and frees it with lease_release; the machine is wiped after every lease. browser_endpoint returns a cloud Chrome CDP endpoint for Playwright or Puppeteer without a lease. This is a separate server from the TestMu AI test-cloud MCP. The endpoint is served from lambdatest.com because TestMu AI was formerly LambdaTest.",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://embody-mcp.lambdatest.com/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "clientAuthentication": "none"
+        }
+      }
+    }
+  ],
+  "iconBg": "#121212",
+  "logoUrl": "https://raw.githubusercontent.com/LambdaTest/connector-marketplace/main/logos/embody.svg",
+  "keywords": [
+    "mobile testing",
+    "ios simulator",
+    "android emulator",
+    "real devices",
+    "macos",
+    "computer use",
+    "cloud browser",
+    "lambdatest"
+  ],
+  "installHint": "Sign in to TestMu AI through the browser OAuth flow when prompted; no client credentials or API key are needed. Leases use per-minute credits from your TestMu AI account (the free plan includes 500), so release machines with lease_release when the task is done."
+}
