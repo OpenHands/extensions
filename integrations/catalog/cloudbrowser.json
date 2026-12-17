@@ -1,0 +1,27 @@
+{
+  "id": "cloudbrowser",
+  "name": "Cloudbrowser",
+  "description": "Run Playwright checks in a hosted Chrome browser and inspect the same tab in Live View.",
+  "categories": ["Engineering"],
+  "appUrl": "https://cloudbrowser.tv/",
+  "docsUrl": "https://cloudbrowser.tv/docs/mcp",
+  "logoUrl": "https://cloudbrowser.tv/icon.svg",
+  "keywords": ["browser", "chrome", "playwright", "testing"],
+  "notes": "Use browsers:read to list workspace browsers. Add browsers:operate to attach to a running browser and use Playwright tools. Browser lifecycle actions require browsers:manage.",
+  "connectionOptions": [
+    {
+      "id": "api",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://cloudbrowser.tv/mcp"
+      },
+      "auth": {
+        "strategy": "bearer",
+        "credentialLabel": "Cloudbrowser MCP API token",
+        "credentialHelp": "In the Cloudbrowser Console, open API Tokens and create an expiring token with MCP permissions.",
+        "credentialSecretName": "CLOUDBROWSER_MCP_TOKEN"
+      }
+    }
+  ]
+}
