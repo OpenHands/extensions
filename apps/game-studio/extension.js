@@ -18,6 +18,8 @@ const START_PREFIX = "Make this game in Game Studio:";
 // The game-dev skill reads this line; without it (Auto) the agent chooses.
 const ENGINE_LINE = "Engine:";
 const ENGINES = ["Godot", "Three.js"];
+// The game-dev skill reads this line too.
+const MODELS_LINE = "Models: Blender";
 const PAGE_PATH = "/extensions/game-studio/studio";
 const GAMES_PREFIX = "games/";
 const RELOAD_DELAY_MS = 1000;
@@ -610,6 +612,7 @@ function mountStart({ host, container, navigate, studio }) {
     element("option", { value: "", textContent: "Auto" }),
     ...ENGINES.map((name) => element("option", { value: name, textContent: name })),
   ]);
+  const blender = element("input", { type: "checkbox", name: "blender" });
   const request = createSendForm(scope, {
     field: "textarea",
     name: "request",
@@ -620,13 +623,14 @@ function mountStart({ host, container, navigate, studio }) {
     pendingText: "Starting a conversation...",
     async submit(text) {
       const engineLine = engine.value ? `${ENGINE_LINE} ${engine.value}` : "";
+      const modelsLine = blender.checked ? MODELS_LINE : "";
       // Saved games' ports must be known before picking one.
       await studio.load().catch(() => {});
       // On Cloud each sandbox has its own port 12000.
       const cloud = host.backend?.kind === "cloud";
       const port = cloud ? null : await studio.nextPort(typeof fetch === "function" ? localPortAnswers : null);
       const portLine = cloud ? CLOUD_PORT_LINE : port ? `${PORT_LINE} ${port}` : "";
-      const message = [START_PREFIX, text, engineLine, portLine].filter(Boolean).join("\n\n");
+      const message = [START_PREFIX, text, engineLine, modelsLine, portLine].filter(Boolean).join("\n\n");
       let conversationId;
       try {
         ({ conversationId } = await host.conversation.start({ message }));
@@ -649,7 +653,10 @@ function mountStart({ host, container, navigate, studio }) {
     element("div", { className: "start" }, [
       element("h1", { textContent: "What game do you want to make?" }),
       element("p", { className: "intro", textContent: "Describe it and press Start. The agent builds it in a new conversation: watch the chat beside the game, which reloads each time the agent finishes a change." }),
-      element("label", { className: "toggle" }, ["Engine", engine]),
+      element("div", { className: "row" }, [
+        element("label", { className: "toggle" }, ["Engine", engine]),
+        element("label", { className: "toggle" }, [blender, "Make 3D models with Blender"]),
+      ]),
       request.form,
       request.status,
       element("h2", { textContent: "Your games" }),

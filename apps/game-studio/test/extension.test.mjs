@@ -557,6 +557,18 @@ describe("studio: start a game", () => {
     );
   });
 
+  it("asks the agent for Blender models when the box is ticked", async () => {
+    const { view, calls } = await openStudio(studioHost().options);
+    view.q("input[name=blender]").checked = true;
+    view.start("a forest game");
+    await settle();
+    assert.equal(
+      calls.start[0].message,
+      "Make this game in Game Studio:\n\na forest game\n\nModels: Blender\n\n" +
+        "Serve the game on port 12000: the Game tab shows this sandbox's WORKER_1 URL, which is port 12000.",
+    );
+  });
+
   it("shows the error, keeps the text and adds no game when start rejects", async () => {
     const fake = studioHost({
       start: async () => {
