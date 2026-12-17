@@ -1,6 +1,6 @@
 # Game Studio App
 
-Describe a game and watch the agent build it with [Godot](https://godotengine.org/): the **Game Studio** page starts a conversation and shows its chat beside the live game, which reloads each time the agent finishes a change. In any conversation, the **Game** tab beside the chat plays the game and sends the agent feedback without leaving it.
+Describe a game and watch the agent build it with [Godot](https://godotengine.org/) or [Three.js](https://threejs.org/): the **Game Studio** page starts a conversation and shows its chat beside the live game, which reloads each time the agent finishes a change. In any conversation, the **Game** tab beside the chat plays the game and sends the agent feedback without leaving it.
 
 Install it in Agent Canvas from **Customize → Apps → Add app** with:
 
@@ -8,13 +8,13 @@ Install it in Agent Canvas from **Customize → Apps → Add app** with:
 https://github.com/OpenHands/extensions
 ```
 
-and the path `apps/game-studio`. Enable the [`game-dev` skill](../../skills/game-dev/README.md) too: it tells the agent to build the game with Godot 4 in `godot/`, export it for the web into `game/`, and serve `game/` on port 12000, which is where this App looks.
+and the path `apps/game-studio`. Enable the [`game-dev` skill](../../skills/game-dev/README.md) too: it tells the agent how to build the game with either engine, put its web build in `game/`, and serve `game/` on port 12000, which is where this App looks.
 
 ## The Game Studio page
 
 Open **Game Studio** in the navigation (`/extensions/game-studio/studio`). It asks "What game do you want to make?":
 
-1. Describe the game and press **Start** (or Enter; Shift+Enter starts a new line). The App starts a conversation the way New Chat does, with the message `Make this game in Game Studio:` followed by your words, which triggers the `game-dev` skill, and a last line naming the game's local port (see below). An empty request is refused; while the conversation starts the form is disabled; an error keeps your text. The agent installs Godot (about 15 seconds the first time) and exports the game after each change (about 10 seconds); the game loads a 40 MB engine, so it takes a few seconds to appear.
+1. Pick an **Engine**, or leave it on *Auto* to let the agent choose. Describe the game and press **Start** (or Enter; Shift+Enter starts a new line). The App starts a conversation the way New Chat does, with the message `Make this game in Game Studio:` followed by your words, which triggers the `game-dev` skill, a line such as `Engine: Three.js` if you picked one, and a last line naming the game's local port (see below). An empty request is refused; while the conversation starts the form is disabled; an error keeps your text. With Godot, the agent installs the editor (about 15 seconds the first time) and exports the game after each change (about 10 seconds), and the game loads a 40 MB engine, so it takes a few seconds to appear. Three.js has no build step and loads about 2 MB.
 2. The game opens at `/extensions/game-studio/studio/<conversation id>`. The page fills the window and follows its size, so nothing needs resizing:
    - **Top: your games**, in a row, newest first, the open one marked, each with when you made it and, locally, its address. Click one to switch; **New game** goes back to the first screen. Below the row, the game's title and your full request.
    - **Left: the chat.** Your messages and the agent's, and each agent action as one compact line, such as `Edit godot/main.gd`. Above it, the agent's status: *Starting*, *Working*, *Waiting for you*, *Paused*, *Deleted* or *Error*. Below it, a box to send the agent more messages (Enter sends). The full steps, with their output, stay in the conversation: **Open conversation** shows it in Canvas.

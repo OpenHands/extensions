@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Game Studio Three.js starter</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0f121f; color: #fff; font: 22px system-ui, sans-serif; }
+      canvas { display: block; touch-action: none; }
+      #score, #hint, #message { position: fixed; pointer-events: none; }
+      #score { top: 12px; left: 16px; }
+      #hint { bottom: 12px; left: 16px; font-size: 14px; opacity: 0.6; }
+      #message { top: 45%; width: 100%; text-align: center; }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./three/build/three.module.js",
+          "three/addons/": "./three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="score"></div>
+    <div id="message"></div>
+    <div id="hint">Arrows or mouse to move</div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
