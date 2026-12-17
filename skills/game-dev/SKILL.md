@@ -55,6 +55,7 @@ Then read that engine's recipe before you write anything: [references/godot.md](
 3. **Write the game.** The starter is already playable, so the user sees it while you work. Follow the recipe's *Rules*, and:
    - Support the keyboard and the pointer (click or tap). Show the score and a one-line control hint on screen.
    - On game over, show the result and restart on a key or click, without a page reload.
+   - When the user asks for Blender or for detailed 3D models, make them as in [references/blender.md](references/blender.md), once the starter is served.
    - Everything in `game/` is served to anyone with the URL: never put secrets or credentials in the game.
    - Build after each change, and always before you end your turn.
 

@@ -9,6 +9,8 @@ The agent builds the game with one of two engines and serves its web build from 
 
 The user picks the engine in the Game Studio page or names it in a message; otherwise the agent chooses. `SKILL.md` has the steps both engines share, and `references/` has one recipe per engine. A new engine needs a recipe and a starter, and must put a static web build in `game/`.
 
+For detailed 3D models, the agent writes a Python script that builds them with [Blender](https://www.blender.org/) and exports `.glb` files, which both engines load. Blender is not part of the sandbox: the agent gets its Python package (`bpy`) with `uv` when a game needs it.
+
 The [Game Studio App](../../apps/game-studio/README.md) shows that port in a **Game** tab: the sandbox's `WORKER_1` URL on OpenHands Cloud, `http://localhost:12000` on a local Agent Server. Its **Send feedback** box sends messages that start with `Game feedback from the Game tab:`, which the skill tells the agent to treat as change requests. On a recent Agent Canvas the App's **Game Studio** page also starts a game: it sends `Make this game in Game Studio:` followed by the user's request, and shows the chat beside the game, which reloads when the agent finishes a turn. The skill therefore has the agent build the starter and start the server before it writes the game, so the user sees something at once.
 
 ## Triggers
@@ -18,6 +20,7 @@ The [Game Studio App](../../apps/game-studio/README.md) shows that port in a **G
 ## Files
 
 - `references/godot.md` and `references/threejs.md` are the engines' recipes: set up, build and rules.
+- `references/blender.md` is the optional recipe for 3D models: a sample script, how to run it and how to load the result in each engine. It pins `bpy` 5.3.1, which needs Python 3.13 and has no package for Linux on arm64 or for Intel Macs.
 - `scripts/godot_setup.py` installs what the agent needs, using only the Python standard library: the Godot 4.4.1 editor from the official GitHub release, checked against the release's `SHA512-SUMS.txt`, and only the single-thread Web export templates, read out of the 1 GB template archive with HTTP range requests and checked by their zip CRCs. That is about 20 MB of templates and 15 seconds; later runs reuse the install. It prints the editor's path. Linux (x86_64, arm64) and macOS.
 - `assets/godot-starter/` is the project the agent copies to `godot/`: the Compatibility renderer, an 800x600 `canvas_items` stretch, a single-thread Web export preset that writes `../game/index.html`, and a small scene where you catch falling stars with the arrow keys or the mouse.
 - `assets/threejs-starter/` is the same game in 3D, which the agent copies to `game/`. Three.js itself is not vendored: the agent gets the pinned version with `npm pack`, which checks its integrity.
