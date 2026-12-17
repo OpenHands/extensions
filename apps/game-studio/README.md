@@ -25,7 +25,7 @@ Your games are saved with `host.storage` (user scope) as `games/<conversation id
 
 ### Live reload
 
-The page and the Game tab follow the conversation with `host.conversation.watch` and load the game again a second after the agent finishes a turn (its status goes from *Working* to *Waiting for you*): the agent exports the game from a terminal command, which Canvas does not report as a file edit. `watch` first replays the conversation's history and then sends the current status, so the App counts only the statuses after that first one: opening a game does not reload it for turns it already had. Turn **Auto-reload** off to play without interruptions; turning it off also cancels a pending reload.
+The page and the Game tab follow the conversation with `host.conversation.watch` and load the game again a second after the agent finishes a turn (its status goes from *Working* to *Waiting for you*): a Godot game changes only when the agent exports it, from a terminal command, which Canvas does not report as a file edit. `watch` first replays the conversation's history and then sends the current status, so the App counts only the statuses after that first one: opening a game does not reload it for turns it already had. Turn **Auto-reload** off to play without interruptions; turning it off also cancels a pending reload.
 
 A reload makes a new frame, like **Restart**, so the game starts over. If there is no game URL yet (on Cloud before the sandbox reports `WORKER_1`), a reload looks for it again.
 
