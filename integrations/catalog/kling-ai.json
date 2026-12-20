@@ -1,0 +1,48 @@
+{
+  "id": "kling-ai",
+  "name": "KLING AI (Global)",
+  "description": "Generate and edit AI videos, images, and stems (including Kling 4.5 Preview, Image 4.0, Omni-Ref, Motion Control, and Audio 1.0) via KLING AI's Global MCP server.",
+  "categories": [
+    "Media",
+    "Design",
+    "AI"
+  ],
+  "appUrl": "https://kling.ai",
+  "docsUrl": "https://kling.ai/app/mcp/guide",
+  "notes": "Official hosted Remote MCP server for Global Kling accounts (kling.ai) using Streamable HTTP and OAuth 2.1 PKCE with Dynamic Client Registration. Accounts, credits, and tasks are separate from KLING AI China Mainland (kling-ai-cn).",
+  "installHint": "Connect with OAuth using a Global kling.ai account. Call who_am_i first to inspect models enabled for your account (including kling-video-v4_5_preview when listed) before running billable generations.",
+  "keywords": [
+    "kling",
+    "kling-ai",
+    "video-generation",
+    "image-generation",
+    "audio-generation",
+    "kling-4.5-preview",
+    "mcp"
+  ],
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://kling.ai/auth/authorize",
+          "tokenUrl": "https://kling.ai/auth/token",
+          "registrationUrl": "https://kling.ai/auth/register",
+          "scopes": [
+            "generation.create",
+            "generation.read",
+            "account.credit.read"
+          ],
+          "pkce": true,
+          "clientAuthentication": "none"
+        }
+      },
+      "transport": {
+        "kind": "shttp",
+        "url": "https://kling.ai/mcp/plugin"
+      }
+    }
+  ]
+}
