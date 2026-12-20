@@ -1,0 +1,42 @@
+{
+  "id": "lusor",
+  "name": "Lusor",
+  "description": "Control real iPhone, Android, and Cloud Android phones to scrape, map, crawl, screenshot, and automate mobile apps.",
+  "categories": [
+    "Developer tools",
+    "Engineering"
+  ],
+  "appUrl": "https://lusor.ai",
+  "docsUrl": "https://docs.lusor.ai/connect",
+  "notes": "Uses Lusor's hosted Streamable HTTP MCP server. OAuth 2.1 sign-in is handled by the server through RFC 9728 protected resource metadata, RFC 8414 authorization server discovery, PKCE with S256, and Dynamic Client Registration, with no client credentials required. Sign-in binds the connection to the selected Lusor workspace and exposes 19 phone control, screen state, and app data tools.",
+  "iconBg": "#FFFFFF",
+  "logoUrl": "https://lusor.ai/apple-icon.png",
+  "keywords": [
+    "mobile",
+    "ios",
+    "iphone",
+    "android",
+    "phone",
+    "mobile automation",
+    "mobile testing",
+    "qa",
+    "scraping"
+  ],
+  "installHint": "Sign in with your Lusor account through the browser OAuth flow when prompted and choose the workspace to connect. No client credentials or API key are needed for OAuth sign-in, which exposes 19 phone and app data tools. Pair your own iPhone or Android phone, or use a Cloud Android phone in the Lusor app before running phone tasks.",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.lusor.ai/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "clientAuthentication": "none"
+        }
+      }
+    }
+  ]
+}
