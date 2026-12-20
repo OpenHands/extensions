@@ -1,0 +1,19 @@
+{
+  "name": "vestige",
+  "version": "7.2.2",
+  "description": "Local Rust control plane for deterministic pre-execution guardrails, signed Strata causal logs, and offline Ed25519 DSSE PR proofs.",
+  "author": {
+    "name": "Sam Valladares",
+    "email": "143034159+samvallad33@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/samvallad33/vestige",
+  "repository": "https://github.com/samvallad33/vestige",
+  "license": "AGPL-3.0-only",
+  "keywords": [
+    "vestige",
+    "security",
+    "guardrails",
+    "causal-memory",
+    "mcp"
+  ]
+}
