@@ -1,0 +1,76 @@
+{
+  "id": "azure-devops",
+  "name": "Azure DevOps",
+  "description": "Work with Azure DevOps repositories, work items, builds, and projects through Microsoft's MCP server.",
+  "categories": [
+    "Engineering",
+    "Source control",
+    "Project management"
+  ],
+  "appUrl": "https://dev.azure.com",
+  "docsUrl": "https://github.com/microsoft/azure-devops-mcp",
+  "notes": "The hosted MCP endpoint uses Microsoft Entra OAuth and supports Entra-backed Azure DevOps organizations only; Microsoft account (MSA) organizations are not supported. The local server supports interactive sign-in, Azure CLI authentication, or an ADO_MCP_AUTH_TOKEN bearer token.",
+  "iconBg": "#0078D4",
+  "logoUrl": "https://cdn.simpleicons.org/azuredevops/FFFFFF",
+  "keywords": [
+    "azure",
+    "azure devops",
+    "ado",
+    "boards",
+    "repos",
+    "pipelines",
+    "work items"
+  ],
+  "popularityRank": 55,
+  "installHint": "For the hosted connection, enter your Azure DevOps organization in the URL; sign-in uses Microsoft Entra OAuth and does not support organizations backed by personal Microsoft accounts (MSA). For local stdio, Node.js 20 or later is required. The server runs through npx and can authenticate with interactive sign-in, Azure CLI, or the optional ADO_MCP_AUTH_TOKEN bearer token.",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.dev.azure.com/{organization}",
+        "urlEditable": true
+      },
+      "auth": {
+        "strategy": "oauth2"
+      }
+    },
+    {
+      "id": "stdio",
+      "provider": "mcp",
+      "transport": {
+        "kind": "stdio",
+        "serverName": "azure-devops",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@azure-devops/mcp"
+        ],
+        "argFields": [
+          {
+            "key": "organization",
+            "label": "Azure DevOps organization",
+            "type": "text",
+            "placeholder": "your-organization",
+            "required": true,
+            "helperText": "Organization name passed as the final positional argument. Node.js 20 or later is required."
+          }
+        ],
+        "envFields": [
+          {
+            "key": "ADO_MCP_AUTH_TOKEN",
+            "label": "Azure DevOps bearer token (optional)",
+            "type": "password",
+            "placeholder": "Bearer token",
+            "required": false,
+            "helperText": "Optional bearer token for authentication. Leave blank to use interactive sign-in or Azure CLI authentication."
+          }
+        ]
+      },
+      "auth": {
+        "strategy": "bearer"
+      }
+    }
+  ]
+}
