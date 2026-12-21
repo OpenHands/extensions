@@ -572,9 +572,10 @@ class TestStandaloneDiffGate(unittest.TestCase):
         self.state = {"reviews": {}, "prs": {}}
         self.event = {"id": 11, "created_at": "2026-01-01T00:00:00Z"}
 
-    def _poll(self, *, comment_result=True):
+    def _poll(self, *, comment_result=True, limit=800):
         with (
-            patch.object(main, "MAX_DIFF_LINES", 800),
+            patch.object(main, "MAX_DIFF_LINES", limit),
+            patch.object(main, "_AUTH_LOGIN", "review-bot"),
             patch.object(main, "_verify_repo"),
             patch.object(main, "load_state", return_value=self.state),
             patch.object(main, "save_state"),
@@ -587,6 +588,54 @@ class TestStandaloneDiffGate(unittest.TestCase):
         ):
             main._process_repo("owner/repo", "token", "http://agent", "key", "http://oh")
         return gate_comment, process
+
+    def test_raising_budget_allows_the_same_previously_gated_head(self):
+        self._poll()
+        gate_comment, process = self._poll(limit=1000)
+        gate_comment.assert_not_called()
+        process.assert_called_once()
+
+    def test_notice_keeps_one_owned_comment_across_repeated_polls(self):
+        comments = []
+
+        def request(token, method, path, *, body):
+            self.assertEqual(token, "token")
+            if method == "POST":
+                self.assertEqual(path, "/repos/owner/repo/issues/42/comments")
+                comments.append({
+                    "id": 5, "body": body["body"], "user": {"login": "review-bot"}
+                })
+                return comments[-1], {}
+            self.assertEqual(method, "PATCH")
+            self.assertEqual(path, "/repos/owner/repo/issues/comments/5")
+            comments[0]["body"] = body["body"]
+            return comments[0], {}
+
+        with (
+            patch.object(main, "MAX_DIFF_LINES", 800),
+            patch.object(main, "_AUTH_LOGIN", "review-bot"),
+            patch.object(main, "_verify_repo"),
+            patch.object(main, "load_state", return_value=self.state),
+            patch.object(main, "save_state"),
+            patch.object(main, "_list_open_prs", return_value=[self.pr]),
+            patch.object(main, "_get_pr", return_value=self.pr),
+            patch.object(main, "_latest_trigger_label_event", return_value=self.event),
+            patch.object(main, "_github_paginate", return_value=comments),
+            patch.object(main, "_github_request", side_effect=request) as transport,
+            patch.object(main, "_process_review_request") as process,
+        ):
+            for _ in range(2):
+                main._process_repo("owner/repo", "token", "http://agent", "key", "http://oh")
+
+        process.assert_not_called()
+        transport.assert_called_once()
+        self.assertEqual(len(comments), 1)
+        self.assertIn("no AI was used to generate this comment", comments[0]["body"])
+        self.assertNotIn("This comment was posted by an AI agent", comments[0]["body"])
+        self.assertEqual(
+            self.state["reviews"]["42:label:11:large:head-1"]["status"],
+            "skipped-large",
+        )
 
     def test_large_labeled_pr_syncs_comment_and_is_never_started(self):
         gate_comment, process = self._poll()
