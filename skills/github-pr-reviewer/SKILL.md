@@ -29,6 +29,15 @@ head eligibility, state persistence, stale-result suppression, the repository
 checkout, and its removal are all handled in Python. The LLM is invoked only for
 the review itself.
 
+Before any review starts, both the standalone script and catalog worker compare
+the pull request's additions plus deletions with `max_diff_lines` (default
+`800`). A value of `0` disables this size gate. A head over the limit is skipped
+even when a reviewer request was explicit. Labeled/requested heads receive a
+managed explanation comment; unrequested scheduled candidates are skipped
+silently. The standalone script records the skipped head by label event and
+head SHA, and retries on a later scan if it could not post the comment. A new
+head is evaluated independently.
+
 Before any review conversation is created, a scheduled scan evaluates the
 current head's GitHub-required checks, read through the GraphQL `isRequired`
 signal for the pull request. That signal is the merge policy's own source of
@@ -110,16 +119,17 @@ waiting scheduled stop consumes no trigger: once the head's required checks are
 non-blocking, the scheduled scan, or a new `all-hands-bot` review request,
 starts the normal review.
 
-The gate needs no configured list of check names. When it stops a review it
+The gate needs no configured list of check names. The size gate applies to every
+head, including explicit reviewer requests. The required-check gate still lets
+an explicit request bypass only the CI decision. When a gate stops a review it
 leaves one concise explanation on the PR, identified by a hidden marker carrying
 the head SHA and gate category, so a later run for a different head updates that
 comment instead of posting another. Only a marker this reviewer account authored
 counts as its own comment; every other PR comment is untrusted and can neither
 suppress the explanation nor be edited. If the repository's own workflow already
 posted a deterministic remediation comment that names the same current-head
-checks, the gate adds nothing; a disclosure about some other check does not
-suppress it. The gate applies to scheduled label scans; an explicit
-`all-hands-bot` review request bypasses it by design.
+checks, the required-check gate adds nothing; a disclosure about some other check
+does not suppress it.
 
 Each explicit review request - a re-applied trigger label, or a new reviewer
 request in event mode - is a fresh review. The conversation for a PR is reused,
@@ -374,7 +384,7 @@ Record as `CRON_SCHEDULE`.
 
 ### Step 6 - Generate the automation script
 
-Read `scripts/main.py` from this skill's directory. Apply exactly seven constant
+Read `scripts/main.py` from this skill's directory. Apply exactly eight constant
 substitutions near the top of the file:
 
 > The script also reads a `config.json` shipped beside it, if there is one, over
@@ -391,6 +401,7 @@ substitutions near the top of the file:
 | `REVIEW_STYLE_INSTRUCTIONS = ""` | `REVIEW_STYLE_INSTRUCTIONS = "{style_instructions}"` |
 | `REPO_REVIEW_GUIDE_PATH = ".agents/skills/custom-codereview-guide.md"` | leave unchanged to auto-load a repo review guide at this path, or set to `""` to disable |
 | `MAX_NEW_PER_RUN = 2` | leave unchanged to bound a scheduled scan to two new review conversations across all repositories, or raise it if the deployment can hold more agents at once |
+| `MAX_DIFF_LINES = 800` | leave unchanged to skip pull requests over 800 additions plus deletions, or set it to `0` to disable the size gate |
 | `DEFAULT_OPENHANDS_URL = "http://localhost:8000"` | leave unchanged unless the user has a preference |
 
 Use a safe string writer such as `json.dumps(value)` when inserting user-provided
@@ -536,7 +547,7 @@ The completion callback fires once for the whole run.
 
 - **`references/state-schema.md`** - State JSON schema, field definitions, and
   review lifecycle diagram.
-- **`scripts/main.py`** - The complete automation script. Customize the five
+- **`scripts/main.py`** - The complete automation script. Customize the eight
   constants at the top before packaging.
 - **`tests/test_main.py`** - Unit tests for the checkout, its removal, and state
   handling. Run them from the skill root with `python -m pytest tests/` after

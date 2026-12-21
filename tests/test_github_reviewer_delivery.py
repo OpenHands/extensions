@@ -34,7 +34,10 @@ def _reviews(
 def _reviewer(tmp_path, monkeypatch):
     module = worker("github-pr-reviewer", tmp_path, monkeypatch)
     run = object.__new__(module.PullRequestReviewer)
-    run.config = {"trigger_label": "openhands-review"}
+    # Existing delivery tests use minimal PR payloads and focus on review
+    # lifecycle behavior. Size-gate cases opt into a concrete positive limit
+    # below, while the dedicated default-limit test removes this override.
+    run.config = {"trigger_label": "openhands-review", "max_diff_lines": 0}
     run.repository = "owner/repo"
     run.token = "token"
     run.token_name = "FACTORY_GITHUB_REVIEWER_TOKEN"
@@ -192,9 +195,11 @@ def test_reviewer_prompt_forbids_republishing_an_unchanged_reviewed_head(
         "number": 2,
         "head": {"sha": "head-2"},
         "labels": [{"name": "openhands-review"}],
+        "additions": 0,
+        "deletions": 0,
     }
     run.gh_pages = lambda path: [pr]
-    run.gh = Mock(side_effect=[{"id": 99}, pr])
+    run.gh = Mock(side_effect=[{"id": 99}, pr, {}])
     monkeypatch.setattr(
         module.workflow,
         "_latest_trigger_label_event",
@@ -294,6 +299,8 @@ def test_same_head_re_review_resumes_keyed_conversation_with_refreshed_state(
         "body": "First body",
         "head": {"sha": "head-2"},
         "labels": [{"name": "openhands-review"}],
+        "additions": 0,
+        "deletions": 0,
     }
     # The linked issue was not ready and the head's checks were pending when the
     # first review ran; both moved before the re-review, at the same head.
@@ -1058,6 +1065,8 @@ def _labeled_pr(number=2, sha="head-2"):
         "number": number,
         "head": {"sha": sha},
         "labels": [{"name": "openhands-review"}],
+        "additions": 0,
+        "deletions": 0,
     }
 
 
@@ -1081,6 +1090,145 @@ def _gate_comment_calls(run, number=2):
         for call in run.gh.call_args_list
         if call.args[1] == f"/issues/{number}/comments"
     ]
+
+
+def test_reviewer_large_diff_is_gated_before_conversation(tmp_path, monkeypatch):
+    _module, run = _reviewer(tmp_path, monkeypatch)
+    run.config["max_diff_lines"] = 10
+    pr = _labeled_pr()
+    pr.update({"additions": 7, "deletions": 4})
+    run.gh_pages = _gate_pages(pr, [])
+    run.gh = Mock(side_effect=[{"id": 99}, pr, {}])
+
+    run.run()
+
+    run.dispatcher.deliver.assert_not_called()
+    posted = [call for call in _gate_comment_calls(run) if call.args[0] == "POST"]
+    assert len(posted) == 1
+    body = posted[0].args[2]["body"]
+    assert "openhands-review-gate:large:head-2" in body
+    assert "diff lines: 11 (limit 10)" in body
+    assert "configured size budget" in body
+    assert "no AI was used" in body
+
+
+def test_catalog_declares_the_size_limit_as_a_numeric_config_field():
+    manifest = json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "automations/catalog/github-pr-reviewer/manifest.json"
+        ).read_text()
+    )
+    field = manifest["setup"]["form"]["args"]["maxDiffLines"]
+    assert field["type"] == "number"
+    assert field["default"] == 800
+    assert type(field["default"]) is int
+    assert field["constraints"]["min"] == 0
+    assert manifest["setup"]["bundle"]["config"]["max_diff_lines"] == (
+        "{{form.maxDiffLines}}"
+    )
+
+
+def test_reviewer_defaults_to_800_changed_lines_when_unset(tmp_path, monkeypatch):
+    _module, run = _reviewer(tmp_path, monkeypatch)
+    run.config.pop("max_diff_lines")
+    pr = _labeled_pr()
+    pr.update({"additions": 800, "deletions": 1})
+    run.gh_pages = _gate_pages(pr, [])
+    run.gh = Mock(side_effect=[{"id": 99}, pr, {}])
+
+    run.run()
+
+    run.dispatcher.deliver.assert_not_called()
+    posted = [call for call in _gate_comment_calls(run) if call.args[0] == "POST"]
+    assert len(posted) == 1
+    assert "diff lines: 801 (limit 800)" in posted[0].args[2]["body"]
+
+
+def test_reviewer_reviews_a_693_line_pr_under_the_default_limit(tmp_path, monkeypatch):
+    _module, run = _reviewer(tmp_path, monkeypatch)
+    run.config.pop("max_diff_lines")
+    pr = _labeled_pr()
+    pr.update({"additions": 692, "deletions": 1})
+    run.gh_pages = _gate_pages(pr, [])
+    run.gh = Mock(side_effect=[{"id": 99}, pr])
+    run.check_runs = lambda sha: _checks(("lint", "completed", "success"), sha=sha)
+    run.dispatcher.deliver.return_value = {
+        "disposition": "created", "conversation_id": "conversation"
+    }
+
+    run.run()
+
+    run.dispatcher.deliver.assert_called_once()
+
+def test_reviewer_large_requested_head_is_still_gated(tmp_path, monkeypatch):
+    _module, run = _reviewer(tmp_path, monkeypatch)
+    run.config["max_diff_lines"] = 10
+    pr = _labeled_pr()
+    pr.update({"additions": 10, "deletions": 1})
+    run.gh_pages = _gate_pages(pr, [])
+    run.gh = Mock(return_value={})
+
+    state, sha = run._gate_head(pr, requested=True)
+
+    assert (state, sha) == ("large", "head-2")
+    posted = [call for call in _gate_comment_calls(run) if call.args[0] == "POST"]
+    assert len(posted) == 1
+    assert "diff lines: 11 (limit 10)" in posted[0].args[2]["body"]
+
+
+def test_reviewer_coerces_a_quoted_numeric_diff_limit(tmp_path, monkeypatch):
+    _module, run = _reviewer(tmp_path, monkeypatch)
+    run.config["max_diff_lines"] = "10"
+    pr = _labeled_pr()
+    pr.update({"additions": 7, "deletions": 4})
+    run.gh_pages = _gate_pages(pr, [])
+    run.gh = Mock()
+
+    state, sha = run._gate_head(pr, requested=True)
+
+    assert (state, sha) == ("large", "head-2")
+    posted = [call for call in _gate_comment_calls(run) if call.args[0] == "POST"]
+    assert len(posted) == 1
+    assert "diff lines: 11 (limit 10)" in posted[0].args[2]["body"]
+
+def test_reviewer_unrequested_large_head_is_silent(tmp_path, monkeypatch):
+    _module, run = _reviewer(tmp_path, monkeypatch)
+    run.config["max_diff_lines"] = 10
+    pr = _unrequested_pr(2, "head-2")
+    pr.update({"additions": 10, "deletions": 1})
+    run.gh_pages = _gate_pages(pr, [])
+    run.gh = Mock()
+
+    state, sha = run._gate_head(pr, explain=False)
+
+    assert (state, sha) == ("large", "head-2")
+    assert _gate_comment_calls(run) == []
+
+
+def test_reviewer_missing_diff_counts_fail_closed(tmp_path, monkeypatch):
+    _module, run = _reviewer(tmp_path, monkeypatch)
+    run.config["max_diff_lines"] = 10
+    pr = {"number": 2, "head": {"sha": "head-2"}, "labels": []}
+
+    with pytest.raises(ValueError, match="missing valid additions/deletions"):
+        run._gate_head(pr, requested=False, explain=False)
+    run.dispatcher.deliver.assert_not_called()
+
+
+def test_reviewer_zero_diff_limit_disables_the_gate(tmp_path, monkeypatch):
+    _module, run = _reviewer(tmp_path, monkeypatch)
+    run.config["max_diff_lines"] = 0
+    pr = _labeled_pr()
+    pr.update({"additions": 700, "deletions": 400})
+    run.gh_pages = _gate_pages(pr, [])
+    run.gh = Mock(side_effect=[{"id": 99}, pr])
+    run.check_runs = lambda sha: _checks(("lint", "completed", "success"), sha=sha)
+    run.dispatcher.deliver.return_value = {"disposition": "created", "conversation_id": "conversation"}
+
+    run.run()
+
+    run.dispatcher.deliver.assert_called_once()
 
 
 def test_reviewer_blocking_current_head_check_creates_no_conversation(
@@ -2362,6 +2510,8 @@ def _eligible_pr(number, sha, request_id, created_at, *, checks=()):
         "number": number,
         "head": {"sha": sha},
         "labels": [],
+        "additions": 0,
+        "deletions": 0,
         "draft": False,
         "requested_reviewers": [{"login": "all-hands-bot"}],
         "_request": {
@@ -2389,6 +2539,8 @@ def _unrequested_pr(
         "number": number,
         "head": {"sha": sha},
         "labels": [],
+        "additions": 0,
+        "deletions": 0,
         "draft": False,
         "created_at": created_at,
         "user": {"login": author},
@@ -2642,7 +2794,13 @@ def test_the_explicit_request_event_path_is_not_bounded(tmp_path, monkeypatch):
             }
         ),
     )
-    pr = {"number": 5, "head": {"sha": "head-5"}, "labels": []}
+    pr = {
+        "number": 5,
+        "head": {"sha": "head-5"},
+        "labels": [],
+        "additions": 0,
+        "deletions": 0,
+    }
     one.gh = Mock(side_effect=[{"id": 101}, pr])
     one.gh_pages = lambda path: (
         [

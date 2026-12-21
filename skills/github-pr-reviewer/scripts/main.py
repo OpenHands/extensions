@@ -60,6 +60,9 @@ DEFAULT_OPENHANDS_URL = "http://localhost:8000"
 # keeps a first scan over a large backlog from starting an agent for every
 # eligible pull request at once.
 MAX_NEW_PER_RUN = 2
+# A pull request larger than this many changed lines is skipped before an
+# agent conversation starts. Zero disables the deterministic size gate.
+MAX_DIFF_LINES = 800
 # Repository permissions that make a pull request author trusted. The review
 # runs a trusted head's tests; any other head is read and never run.
 TRUSTED_AUTHOR_PERMISSIONS = frozenset({"admin", "maintain", "write"})
@@ -80,12 +83,9 @@ CONFIG_FILENAME = "config.json"
 # error at import: the alternative is polling the string "owner/repo" one
 # character at a time, or matching a label that is silently a list.
 #
-# max_new_per_run is a special case: hosts are expected to render it as a
-# JSON number inside config.json, but some setups have shipped it as a quoted
-# string ("1"), which is indistinguishable from the schema-generated form for
-# a text input. The worker coerces a whole-number string at load (see
-# load_config) so a host rendering quirk never takes an automation down at
-# import time.
+# Numeric limits are expected as JSON numbers inside config.json, but some
+# setups can ship them as quoted strings. Accept only whole-number strings so
+# a host rendering quirk does not take an automation down at import time.
 _CONFIG_TYPES: dict[str, type] = {
     "repos": list,
     "trigger_label": str,
@@ -93,6 +93,7 @@ _CONFIG_TYPES: dict[str, type] = {
     "review_style_instructions": str,
     "repo_review_guide_path": str,
     "max_new_per_run": int,
+    "max_diff_lines": int,
     "openhands_url": str,
 }
 
@@ -123,10 +124,10 @@ def load_config(directory: Path | None = None) -> dict:
         # 2) even though the form field is numeric. Accept a whole-number string
         # and coerce it, so a rendering quirk never takes the automation down at
         # import; anything else (a float, "two", a bool) is still a hard error.
-        if key == "max_new_per_run" and isinstance(value, str):
+        if key in {"max_new_per_run", "max_diff_lines"} and isinstance(value, str):
             if not (value.isascii() and value.isdigit()):
                 raise SystemExit(
-                    f"{CONFIG_FILENAME}: max_new_per_run must be an integer, "
+                    f"{CONFIG_FILENAME}: {key} must be an integer, "
                     f"got {value!r}"
                 )
             value = int(value)
@@ -148,6 +149,10 @@ def load_config(directory: Path | None = None) -> dict:
         if key == "max_new_per_run" and value < 1:
             raise SystemExit(
                 f"{CONFIG_FILENAME}: max_new_per_run must be at least 1"
+            )
+        if key == "max_diff_lines" and value < 0:
+            raise SystemExit(
+                f"{CONFIG_FILENAME}: max_diff_lines must be non-negative"
             )
         config[key] = value
     return config
@@ -187,6 +192,50 @@ def normalize_repo(value: str) -> str:
     return repo
 
 
+def diff_line_count(pr: dict) -> int | None:
+    """Return the GitHub pull request's additions plus deletions.
+
+    The pull request GET includes both counters. A missing or malformed value
+    is left unknown so callers can avoid inventing a size for a partial test
+    double or an incomplete API response.
+    """
+    additions = pr.get("additions")
+    deletions = pr.get("deletions")
+    if (
+        isinstance(additions, bool)
+        or not isinstance(additions, int)
+        or isinstance(deletions, bool)
+        or not isinstance(deletions, int)
+        or additions < 0
+        or deletions < 0
+    ):
+        return None
+    return additions + deletions
+
+
+def normalize_diff_line_limit(limit: object) -> int:
+    """Validate and return a non-negative integer diff-line limit."""
+    if isinstance(limit, str):
+        if limit.isascii() and limit.isdigit():
+            limit = int(limit)
+        else:
+            raise ValueError("max_diff_lines must be a non-negative integer")
+    if type(limit) is not int or limit < 0:
+        raise ValueError("max_diff_lines must be a non-negative integer")
+    return limit
+
+
+def diff_exceeds_limit(pr: dict, limit: int = MAX_DIFF_LINES) -> tuple[bool, int | None]:
+    """Whether a full PR payload exceeds the configured diff-line budget."""
+    limit = normalize_diff_line_limit(limit)
+    if limit == 0:
+        return False, diff_line_count(pr)
+    total = diff_line_count(pr)
+    if total is None:
+        raise ValueError("pull request payload is missing valid additions/deletions counts")
+    return total > limit, total
+
+
 _CONFIG = load_config()
 REPOS = _CONFIG.get("repos", REPOS)
 TRIGGER_LABEL = _CONFIG.get("trigger_label", TRIGGER_LABEL)
@@ -194,6 +243,7 @@ REVIEW_TONE = _CONFIG.get("review_tone", REVIEW_TONE)
 REVIEW_STYLE_INSTRUCTIONS = _CONFIG.get("review_style_instructions", REVIEW_STYLE_INSTRUCTIONS)
 REPO_REVIEW_GUIDE_PATH = _CONFIG.get("repo_review_guide_path", REPO_REVIEW_GUIDE_PATH)
 MAX_NEW_PER_RUN = _CONFIG.get("max_new_per_run", MAX_NEW_PER_RUN)
+MAX_DIFF_LINES = _CONFIG.get("max_diff_lines", MAX_DIFF_LINES)
 DEFAULT_OPENHANDS_URL = _CONFIG.get("openhands_url", DEFAULT_OPENHANDS_URL)
 
 DONE_DEBOUNCE = 15
@@ -465,6 +515,61 @@ def _post_github_comment(token: str, repo: str, pr_number: int, body: str) -> bo
         )
     except Exception as exc:
         print(f"  Warning: failed to post comment on PR #{pr_number}: {exc}")
+        return False
+    return True
+
+
+DIFF_GATE_MARKER = "<!-- openhands-review-gate:large:"
+
+
+def _post_diff_gate_comment(
+    token: str, repo: str, pr_number: int, head_sha: str, total: int, limit: int
+) -> bool:
+    """Upsert the deterministic large-diff explanation for a labeled PR."""
+    marker = f"{DIFF_GATE_MARKER}{head_sha} -->"
+    body = (
+        "### ⛔ Review skipped: diff exceeds the configured size budget\n\n"
+        f"The current head `{head_sha[:12]}` changes **{total} lines**, above the "
+        f"configured limit of **{limit}**. No review conversation was started.\n\n"
+        "Split the pull request into smaller changes and apply the trigger label "
+        "to the resulting head when it is ready for review.\n\n"
+        f"{marker}\n\n"
+        "_This is an automated check - no AI was used to generate this comment._"
+    )
+    try:
+        comments = _github_paginate(token, f"/repos/{repo}/issues/{pr_number}/comments")
+        managed = [
+            comment
+            for comment in comments
+            if DIFF_GATE_MARKER in (comment.get("body") or "")
+            and _AUTH_LOGIN
+            and (comment.get("user") or {}).get("login", "").lower()
+            == _AUTH_LOGIN.lower()
+        ]
+        target = next(
+            (comment for comment in managed if marker in (comment.get("body") or "")),
+            None,
+        )
+        if target is None and managed:
+            target = max(managed, key=lambda comment: int(comment["id"]))
+        if target is not None:
+            if (target.get("body") or "").strip() == body.strip():
+                return True
+            _github_request(
+                token,
+                "PATCH",
+                f"/repos/{repo}/issues/comments/{target['id']}",
+                body={"body": body},
+            )
+        else:
+            _github_request(
+                token,
+                "POST",
+                f"/repos/{repo}/issues/{pr_number}/comments",
+                body={"body": body},
+            )
+    except Exception as exc:  # noqa: BLE001 - a failed GitHub upsert must be retried next scan
+        print(f"  Warning: failed to post large-diff gate on PR #{pr_number}: {exc}")
         return False
     return True
 
@@ -1324,6 +1429,37 @@ def _process_repo(
         label_event = _latest_trigger_label_event(github_token, repo, number)
         if not label_event:
             print(f"  PR #{number} has `{TRIGGER_LABEL}` but no matching labeled event; skipping")
+            continue
+
+        try:
+            size_exceeded, diff_lines = diff_exceeds_limit(fresh_pr, MAX_DIFF_LINES)
+        except ValueError as exc:
+            print(
+                f"  PR #{number} size gate could not read additions/deletions; "
+                f"skipping this PR and retrying next scan: {exc}"
+            )
+            continue
+        size_key = f'{number}:label:{label_event["id"]}:large:{fresh_head_sha}'
+        if size_exceeded:
+            posted = _post_diff_gate_comment(
+                github_token, repo, number, fresh_head_sha, diff_lines, MAX_DIFF_LINES
+            )
+            if not posted:
+                print(f"  PR #{number} large-diff gate comment failed; will retry next scan")
+                continue
+            if size_key not in reviews:
+                reviews[size_key] = {
+                    "pr_number": number,
+                    "head_sha": fresh_head_sha,
+                    "trigger_label_event_id": label_event["id"],
+                    "status": "skipped-large",
+                    "last_activity": time.time(),
+                }
+                persist()
+            print(
+                f"  PR #{number} head {fresh_head_sha[:12]} exceeds the "
+                f"max_diff_lines={MAX_DIFF_LINES}; no review started"
+            )
             continue
 
         key = _review_key(number, label_event["id"])

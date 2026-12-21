@@ -22,6 +22,10 @@ This skill is activated by:
   workflow run, including a workflow that fails before creating any check run
 - Dispatches an explicit `all-hands-bot` review request even when required CI is
   red or pending; the CI gate applies to scheduled discovery
+- Skips a pull request when additions plus deletions exceed the configured
+  `max_diff_lines` limit (default 800, `0` disables the size gate), including
+  explicit reviewer requests; labeled/requested heads receive an explanation
+  comment and unrequested scheduled candidates are skipped silently
 - Ignores checks and workflow runs recorded for an obsolete head, so a stale
   failure cannot block the push that fixed it
 - Explicit reviewer requests include draft PRs in both event mode and scheduled
