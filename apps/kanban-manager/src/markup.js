@@ -53,6 +53,12 @@ export const BOARD_MARKUP = `
             <button type="button" data-mode="main" class="seg-btn">Push to main</button>
           </div>
         </div>
+        <div class="board-actions" role="group" aria-label="Clean up">
+          <span class="control-label">Clean up</span>
+          <button type="button" id="clear-finished" class="ghost-btn danger-btn">Clear finished tickets</button>
+          <button type="button" id="reset-board" class="ghost-btn danger-btn">Reset board</button>
+          <button type="button" id="remove-workspace" class="ghost-btn danger-btn">Remove workspace</button>
+        </div>
       </div>
     </div>
     <div class="mgr-group" id="mgr-group" hidden role="group" aria-label="Manager automation">
@@ -67,6 +73,11 @@ export const BOARD_MARKUP = `
 </header>
 
 <main id="main">
+  <div id="notice" class="notice" role="alert" hidden>
+    <span id="notice-text"></span>
+    <button type="button" id="notice-close" class="notice-close" aria-label="Dismiss">✕</button>
+  </div>
+
   <section id="api-setup" hidden>
     <div class="empty-inner">
       <p class="eyebrow">Board unavailable</p>
@@ -171,7 +182,10 @@ export const BOARD_MARKUP = `
         </div>
         <h2 class="drawer-title" id="drawer-title" hidden></h2>
       </div>
-      <button class="drawer-close" id="drawer-close" aria-label="Close">✕</button>
+      <div class="drawer-head-actions">
+        <button type="button" id="drawer-delete" class="ghost-btn danger-btn">Delete</button>
+        <button class="drawer-close" id="drawer-close" aria-label="Close">✕</button>
+      </div>
     </div>
     <div class="drawer-links" id="drawer-links"></div>
     <div class="drawer-note" id="drawer-note" hidden></div>
@@ -213,4 +227,17 @@ export const BOARD_MARKUP = `
     </form>
   </div>
 </aside>
+
+<div id="confirm" hidden>
+  <div class="confirm-backdrop" id="confirm-backdrop"></div>
+  <div class="confirm-panel" role="dialog" aria-modal="true"
+       aria-labelledby="confirm-title" aria-describedby="confirm-body">
+    <h2 class="confirm-title" id="confirm-title"></h2>
+    <p class="confirm-body" id="confirm-body"></p>
+    <div class="confirm-actions">
+      <button type="button" id="confirm-cancel" class="ghost-btn">Cancel</button>
+      <button type="button" id="confirm-accept" class="danger-solid"></button>
+    </div>
+  </div>
+</div>
 `;

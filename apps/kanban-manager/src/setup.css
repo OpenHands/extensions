@@ -89,3 +89,85 @@
 .vibe-ext .mgr-stop:hover { color: var(--danger); background: var(--ghost-bg-hover); }
 .vibe-ext .mgr-stop[hidden] { display: none; }
 .vibe-ext .mgr-stop.working { opacity: .55; pointer-events: none; }
+
+/* Destructive controls. Neutral until hovered, so the board's one attention
+   colour still belongs to the manager and the lanes — the red only shows up
+   where the user is about to remove something. */
+.vibe-ext .danger-btn:hover {
+  color: var(--danger); border-color: var(--danger-line);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.vibe-ext .danger-solid {
+  background: var(--danger); color: #fff; border: 0;
+  border-radius: var(--r-md);
+  font-family: var(--display); font-weight: 600; font-stretch: 106%;
+  font-size: 0.75rem; letter-spacing: .04em; text-transform: uppercase;
+  padding: 9px var(--s4); cursor: pointer; white-space: nowrap;
+}
+.vibe-ext .danger-solid:hover { filter: brightness(1.08); }
+
+/* The cleanup block of the ⚙ popover: same rhythm as the settings above it,
+   separated so it never reads as another workspace preference. */
+.vibe-ext .board-actions {
+  display: flex; flex-direction: column; align-items: stretch; gap: var(--s2);
+  padding-top: var(--s3); border-top: 1px solid var(--line-soft);
+}
+.vibe-ext .board-actions .ghost-btn { text-align: left; }
+
+/* A request the user deleted: an explicit statement, not a link to nothing. */
+.vibe-ext .chip.convo.missing {
+  color: var(--text-faint); border-style: dashed; border-color: var(--danger-line);
+}
+
+/* The per-card delete control. It sits with the other chips so it is always
+   reachable by keyboard, but it reads as neutral until it is pointed at. */
+.vibe-ext .chip.card-delete {
+  background: none; cursor: pointer; color: var(--text-faint);
+  margin-left: auto;
+}
+.vibe-ext .chip.card-delete:hover { color: var(--danger); border-color: var(--danger-line); }
+
+/* Refusals and failures are shown, never swallowed into the console. */
+.vibe-ext .notice {
+  display: flex; align-items: flex-start; gap: var(--s3);
+  margin: var(--s4) var(--s5) 0;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--danger-line); border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--text); font-size: 0.8125rem; line-height: 1.5;
+}
+.vibe-ext .notice[hidden] { display: none; }
+.vibe-ext .notice-close {
+  margin-left: auto; background: none; border: 0; color: var(--text-faint);
+  cursor: pointer; font-size: 0.875rem; line-height: 1.3; padding: 0 var(--s1);
+}
+.vibe-ext .notice-close:hover { color: var(--text); }
+
+.vibe-ext .drawer-head-actions { display: flex; align-items: center; gap: var(--s2); }
+
+/* The confirmation every destructive action goes through. Same panel language
+   as the manager chat, one step higher so it sits above an open drawer. */
+.vibe-ext #confirm { position: fixed; inset: 0; z-index: 70; }
+.vibe-ext .confirm-backdrop {
+  position: absolute; inset: 0; background: var(--backdrop); backdrop-filter: blur(3px);
+}
+.vibe-ext .confirm-panel {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(30rem, calc(100vw - var(--s5) * 2));
+  display: flex; flex-direction: column; gap: var(--s3);
+  padding: var(--s5); background: var(--slab);
+  border: 1px solid var(--danger-line); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-panel);
+}
+.vibe-ext .confirm-title {
+  font-family: var(--display); font-size: 1.125rem; font-weight: 600;
+  font-stretch: 104%; letter-spacing: -.01em; line-height: 1.25;
+  color: var(--text); margin: 0;
+}
+.vibe-ext .confirm-body {
+  margin: 0; color: var(--text-dim); font-size: 0.875rem; line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.vibe-ext .confirm-actions {
+  display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s2);
+}
