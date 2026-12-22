@@ -122,6 +122,22 @@ def test_datadog_mcp_uses_documented_api_key_headers():
     ] == ["DD-API-KEY", "DD-APPLICATION-KEY"]
 
 
+def test_tinyfish_mcp_uses_bearer_api_key():
+    tinyfish = next(
+        entry
+        for entry in load_catalog_entries("integrations/catalog")
+        if entry["id"] == "tinyfish"
+    )
+    (api_option,) = tinyfish["connectionOptions"]
+
+    assert api_option["transport"] == {
+        "kind": "shttp",
+        "url": "https://agent.tinyfish.ai/mcp",
+    }
+    assert api_option["auth"]["strategy"] == "bearer"
+    assert api_option["auth"]["credentialSecretName"] == "TINYFISH_API_KEY"
+
+
 def test_credential_fields_have_helper_text_and_link():
     """All password fields must have helperText plus a link (either a helperLink field or a
     markdown link embedded in helperText) so users know how to get credentials."""
