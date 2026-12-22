@@ -1,0 +1,20 @@
+{
+  "id": "health-vietnam",
+  "name": "Health Vietnam",
+  "description": "Read-only educational health and healthcare reference tools for multilingual research, nutrition planning, and directory or career lookup.",
+  "docsUrl": "https://github.com/healthvietnam/healthvietnam.com",
+  "notes": "Tools provide educational and reference medical information only and are non-diagnostic. Avoid sending PHI or personal identifiers. The endpoint may return 403 blocked_scraper_ua to raw curl or python-httpx requests, so connect through an MCP client.",
+  "connectionOptions": [
+    {
+      "id": "none",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://healthvietnam.com/mcp"
+      },
+      "auth": {
+        "strategy": "none"
+      }
+    }
+  ]
+}
