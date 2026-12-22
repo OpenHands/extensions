@@ -1,0 +1,28 @@
+{
+  "id": "alter-ego",
+  "name": "Alter Ego",
+  "description": "A hosted MCP server that provides rules, profile, and work-history memory as plain files in cloud storage selected by the user.",
+  "docsUrl": "https://alterego.cafeboon.com/docs.html",
+  "notes": "Connecting opens Alter Ego's sign-in page, where you choose the one storage provider that will hold the memory.",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://alterego.cafeboon.com/authorize",
+          "tokenUrl": "https://alterego.cafeboon.com/token",
+          "registrationUrl": "https://alterego.cafeboon.com/register",
+          "scopes": [],
+          "pkce": true,
+          "clientAuthentication": "none"
+        }
+      },
+      "transport": {
+        "kind": "shttp",
+        "url": "https://alterego.cafeboon.com/mcp"
+      }
+    }
+  ]
+}
