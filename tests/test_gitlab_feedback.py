@@ -433,6 +433,17 @@ class GitLabFeedbackTests(unittest.TestCase):
             ["test-llm-key", "test-llm-key"],
         )
 
+    def test_local_conversations_start_from_the_selected_agent_profile(self):
+        os.environ["AUTOMATION_AGENT_PROFILE_ID"] = "profile-1"
+        self.addCleanup(os.environ.pop, "AUTOMATION_AGENT_PROFILE_ID", None)
+        self.poll("review")
+        self.poll("refine")
+        self.assertEqual(
+            [body.get("agent_profile_id") for body in self.app["prompts"]],
+            ["profile-1", "profile-1"],
+        )
+        self.assertTrue(all("agent" not in body for body in self.app["prompts"]))
+
     def test_project_path_and_invalid_config(self):
         self.assertEqual(workflow.project_path("https://gitlab.com/group/team/project.git/-/issues/8"), self.project)
         with self.assertRaises(ValueError):
