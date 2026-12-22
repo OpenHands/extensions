@@ -1049,6 +1049,20 @@
         "harbor",
         "swe-smith"
       ]
+    },
+    {
+      "name": "drive9",
+      "source": "./skills/drive9",
+      "description": "Persist, mount, and semantically search files across agent sessions and sandboxes using the Drive9 CLI, built-in MCP server, or TypeScript SDK.",
+      "category": "integrations",
+      "keywords": [
+        "drive9",
+        "filesystem",
+        "storage",
+        "mcp",
+        "persistence",
+        "semantic-search"
+      ]
     }
   ]
 }
