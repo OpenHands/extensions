@@ -56,10 +56,17 @@ def test_every_token_secret_is_the_factory_token(factory, station):
 def test_overrides_keep_json_types(factory):
     entry = _entry("github-pr-reviewer")
     values = factory._form_values(
-        entry, ["acme/api"], {"maxNewPerRun": factory._parse_value("4"), "reviewTone": "thorough"}
+        entry,
+        ["acme/api"],
+        {
+            "maxNewPerRun": factory._parse_value("4"),
+            "maxDiffLines": factory._parse_value("640"),
+            "reviewTone": "thorough",
+        },
     )
     config = factory._create_body(entry, values, ["acme/api"])["template"]["config"]
     assert config["max_new_per_run"] == 4
+    assert config["max_diff_lines"] == 640
     assert config["review_tone"] == "thorough"
     assert config["repos"] == ["acme/api"]
 

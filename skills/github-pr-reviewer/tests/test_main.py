@@ -528,6 +528,223 @@ class TestLoadConfig(unittest.TestCase):
         self.assertIn("max_new_per_run", str(caught.exception.code))
 
 
+    def test_max_diff_lines_accepts_zero_and_positive_whole_number_strings(self):
+        for raw, expected in ((0, 0), ("0", 0), (800, 800), ("800", 800)):
+            with self.subTest(raw=raw):
+                directory = self._write({"max_diff_lines": raw})
+                self.assertEqual(main.load_config(directory), {"max_diff_lines": expected})
+
+    def test_max_diff_lines_rejects_negative_float_bool_and_text_values(self):
+        for raw in (-1, 2.5, True, "-1", "two"):
+            with self.subTest(raw=raw):
+                directory = self._write({"max_diff_lines": raw})
+                with self.assertRaises(SystemExit):
+                    main.load_config(directory)
+
+
+class TestDiffLineGate(unittest.TestCase):
+    def test_diff_line_count_and_strict_limit(self):
+        pr = {"additions": 5, "deletions": 3}
+        self.assertEqual(main.diff_line_count(pr), 8)
+        self.assertEqual(main.diff_exceeds_limit(pr, 8), (False, 8))
+        self.assertEqual(main.diff_exceeds_limit(pr, 7), (True, 8))
+
+    def test_zero_limit_disables_the_gate(self):
+        self.assertEqual(main.diff_exceeds_limit({"additions": 10, "deletions": 10}, 0), (False, 20))
+
+    def test_malformed_diff_counters_fail_closed_when_gate_is_enabled(self):
+        self.assertEqual(main.diff_line_count({"additions": True, "deletions": 1}), None)
+        with self.assertRaisesRegex(ValueError, "missing valid additions/deletions"):
+            main.diff_exceeds_limit({}, 800)
+        self.assertEqual(main.diff_exceeds_limit({}, 0), (False, None))
+
+
+class TestStandaloneDiffGate(unittest.TestCase):
+    def setUp(self):
+        self.pr = {
+            "number": 42,
+            "head": {"sha": "head-1"},
+            "labels": [{"name": main.TRIGGER_LABEL}],
+            "title": "large PR",
+            "additions": 900,
+            "deletions": 100,
+        }
+        self.state = {"reviews": {}, "prs": {}}
+        self.event = {"id": 11, "created_at": "2026-01-01T00:00:00Z"}
+
+    def _poll(self, *, comment_result=True, limit=800):
+        with (
+            patch.object(main, "MAX_DIFF_LINES", limit),
+            patch.object(main, "_AUTH_LOGIN", "review-bot"),
+            patch.object(main, "_verify_repo"),
+            patch.object(main, "load_state", return_value=self.state),
+            patch.object(main, "save_state"),
+            patch.object(main, "_list_open_prs", return_value=[self.pr]),
+            patch.object(main, "_get_pr", return_value=self.pr),
+            patch.object(main, "_has_trigger_label", return_value=True),
+            patch.object(main, "_latest_trigger_label_event", return_value=self.event),
+            patch.object(main, "_post_diff_gate_comment", return_value=comment_result) as gate_comment,
+            patch.object(main, "_process_review_request", return_value="conversation") as process,
+        ):
+            main._process_repo("owner/repo", "token", "http://agent", "key", "http://oh")
+        return gate_comment, process
+
+    def test_raising_budget_allows_the_same_previously_gated_head(self):
+        self._poll()
+        gate_comment, process = self._poll(limit=1000)
+        gate_comment.assert_not_called()
+        process.assert_called_once()
+
+    def test_notice_keeps_one_owned_comment_across_repeated_polls(self):
+        comments = []
+
+        def request(token, method, path, *, body):
+            self.assertEqual(token, "token")
+            if method == "POST":
+                self.assertEqual(path, "/repos/owner/repo/issues/42/comments")
+                comments.append({
+                    "id": 5, "body": body["body"], "user": {"login": "review-bot"}
+                })
+                return comments[-1], {}
+            self.assertEqual(method, "PATCH")
+            self.assertEqual(path, "/repos/owner/repo/issues/comments/5")
+            comments[0]["body"] = body["body"]
+            return comments[0], {}
+
+        with (
+            patch.object(main, "MAX_DIFF_LINES", 800),
+            patch.object(main, "_AUTH_LOGIN", "review-bot"),
+            patch.object(main, "_verify_repo"),
+            patch.object(main, "load_state", return_value=self.state),
+            patch.object(main, "save_state"),
+            patch.object(main, "_list_open_prs", return_value=[self.pr]),
+            patch.object(main, "_get_pr", return_value=self.pr),
+            patch.object(main, "_latest_trigger_label_event", return_value=self.event),
+            patch.object(main, "_github_paginate", return_value=comments),
+            patch.object(main, "_github_request", side_effect=request) as transport,
+            patch.object(main, "_process_review_request") as process,
+        ):
+            for _ in range(2):
+                main._process_repo("owner/repo", "token", "http://agent", "key", "http://oh")
+
+        process.assert_not_called()
+        transport.assert_called_once()
+        self.assertEqual(len(comments), 1)
+        self.assertIn("no AI was used to generate this comment", comments[0]["body"])
+        self.assertNotIn("This comment was posted by an AI agent", comments[0]["body"])
+        self.assertEqual(
+            self.state["reviews"]["42:label:11:large:head-1"]["status"],
+            "skipped-large",
+        )
+
+    def test_large_labeled_pr_syncs_comment_and_is_never_started(self):
+        gate_comment, process = self._poll()
+        gate_comment.assert_called_once_with("token", "owner/repo", 42, "head-1", 1000, 800)
+        process.assert_not_called()
+        self.assertIn("42:label:11:large:head-1", self.state["reviews"])
+        gate_comment, process = self._poll()
+        gate_comment.assert_called_once_with("token", "owner/repo", 42, "head-1", 1000, 800)
+        process.assert_not_called()
+
+    def test_failed_gate_comment_is_retried_next_poll(self):
+        gate_comment, process = self._poll(comment_result=False)
+        gate_comment.assert_called_once()
+        process.assert_not_called()
+        self.assertNotIn("42:label:11:large:head-1", self.state["reviews"])
+
+    def test_existing_large_head_state_still_refreshes_comment(self):
+        self.state["reviews"]["42:label:11:large:head-1"] = {"status": "skipped-large"}
+        gate_comment, process = self._poll()
+        gate_comment.assert_called_once_with("token", "owner/repo", 42, "head-1", 1000, 800)
+        process.assert_not_called()
+
+    def test_missing_counters_do_not_abort_later_pull_requests(self):
+        malformed = {
+            "number": 41,
+            "head": {"sha": "head-bad"},
+            "labels": [{"name": main.TRIGGER_LABEL}],
+        }
+        good = {
+            **self.pr,
+            "number": 43,
+            "head": {"sha": "head-good"},
+            "additions": 2,
+            "deletions": 1,
+        }
+        with (
+            patch.object(main, "MAX_DIFF_LINES", 800),
+            patch.object(main, "_verify_repo"),
+            patch.object(main, "load_state", return_value=self.state),
+            patch.object(main, "save_state"),
+            patch.object(main, "_list_open_prs", return_value=[malformed, good]),
+            patch.object(main, "_get_pr", side_effect=[malformed, good]),
+            patch.object(main, "_has_trigger_label", return_value=True),
+            patch.object(main, "_latest_trigger_label_event", return_value=self.event),
+            patch.object(main, "_post_diff_gate_comment") as gate_comment,
+            patch.object(main, "_process_review_request", return_value=None) as process,
+        ):
+            main._process_repo("owner/repo", "token", "http://agent", "key", "http://oh")
+        gate_comment.assert_not_called()
+        process.assert_called_once()
+        self.assertEqual(process.call_args.args[5], good)
+
+    def test_diff_gate_only_updates_comments_from_the_authenticated_user(self):
+        marker = f"{main.DIFF_GATE_MARKER}head-1 -->"
+        comments = [
+            {"id": 99, "body": marker, "user": {"login": "someone-else"}},
+            {"id": 5, "body": marker, "user": {"login": "review-bot"}},
+        ]
+        with (
+            patch.object(main, "_AUTH_LOGIN", "review-bot"),
+            patch.object(main, "_github_paginate", return_value=comments),
+            patch.object(main, "_github_request") as request,
+        ):
+            self.assertTrue(
+                main._post_diff_gate_comment(
+                    "token", "owner/repo", 42, "head-1", 1000, 800
+                )
+            )
+        self.assertEqual(request.call_args.args[:3], ("token", "PATCH", "/repos/owner/repo/issues/comments/5"))
+
+    def test_diff_gate_posts_instead_of_editing_a_forged_marker(self):
+        marker = f"{main.DIFF_GATE_MARKER}head-1 -->"
+        comments = [
+            {"id": 99, "body": marker, "user": {"login": "someone-else"}},
+        ]
+        with (
+            patch.object(main, "_AUTH_LOGIN", "review-bot"),
+            patch.object(main, "_github_paginate", return_value=comments),
+            patch.object(main, "_github_request") as request,
+        ):
+            self.assertTrue(
+                main._post_diff_gate_comment(
+                    "token", "owner/repo", 42, "head-1", 1000, 800
+                )
+            )
+        self.assertEqual(request.call_args.args[:3], ("token", "POST", "/repos/owner/repo/issues/42/comments"))
+
+    def test_smaller_new_head_is_not_blocked_by_old_size_gate_record(self):
+        self.state["reviews"]["42:label:11:large:head-1"] = {"status": "skipped-large"}
+        self.pr["head"]["sha"] = "head-2"
+        self.pr["additions"] = 3
+        self.pr["deletions"] = 2
+        with (
+            patch.object(main, "MAX_DIFF_LINES", 800),
+            patch.object(main, "_verify_repo"),
+            patch.object(main, "load_state", return_value=self.state),
+            patch.object(main, "save_state"),
+            patch.object(main, "_list_open_prs", return_value=[self.pr]),
+            patch.object(main, "_get_pr", return_value=self.pr),
+            patch.object(main, "_has_trigger_label", return_value=True),
+            patch.object(main, "_latest_trigger_label_event", return_value=self.event),
+            patch.object(main, "_post_diff_gate_comment") as gate_comment,
+            patch.object(main, "_process_review_request", return_value="conversation") as process,
+        ):
+            main._process_repo("owner/repo", "token", "http://agent", "key", "http://oh")
+        gate_comment.assert_not_called()
+        process.assert_called_once()
+
+
 class TestRepoReviewGuide(unittest.TestCase):
     """The repo-specific review guide is read from the checkout and injected
     into the prompt when present, and silently absent when not."""
