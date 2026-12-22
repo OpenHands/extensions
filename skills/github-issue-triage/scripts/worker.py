@@ -251,7 +251,8 @@ class IssueTriage(GitHubRepository):
             repository, number = event_target
             if repository.casefold() != self.repository.casefold():
                 return
-        issues = self.open_issues()
+        all_open_issues = self.open_issues()
+        issues = all_open_issues
         if event_target is not None:
             issues = [issue for issue in issues if issue["number"] == number]
         issues = [issue for issue in issues if self.dependencies_complete(issue)]
@@ -265,6 +266,17 @@ class IssueTriage(GitHubRepository):
                     f"#{issue.get('number', '?')}: {exc}",
                     flush=True,
                 )
+        if event_target is None:
+            release_inactive = getattr(self.dispatcher, "release_inactive", None)
+            if callable(release_inactive):
+                release_inactive(
+                    f"{repository_id}:issue:",
+                    (f"{repository_id}:issue:{item['number']}" for item in all_open_issues),
+                )
+        elif not any(item["number"] == number for item in all_open_issues):
+            release = getattr(self.dispatcher, "release", None)
+            if callable(release):
+                release(f"{repository_id}:issue:{number}")
 
 
 if __name__ == "__main__":

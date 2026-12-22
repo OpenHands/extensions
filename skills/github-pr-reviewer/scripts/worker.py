@@ -1200,10 +1200,9 @@ class PullRequestReviewer(GitHubRepository):
         payload = self._event_payload()
         event_mode = payload is not None
         if not event_mode:
+            open_prs = self.gh_pages("/pulls?state=open&sort=updated&direction=asc")
             selector = self._rotating_window if self.config.get("scan_window", False) else self._scan_candidates
-            prs = selector(
-                self.gh_pages("/pulls?state=open&sort=updated&direction=asc"), label
-            )
+            prs = selector(open_prs, label)
         else:
             candidate = self._event_candidate(payload)
             if candidate and self.github_login.lower() != self.trigger_reviewer:
@@ -1384,6 +1383,23 @@ class PullRequestReviewer(GitHubRepository):
             # A run() with no shared scan intake owns its whole scan, so it
             # drains the candidates it collected, bounded by the per-run maximum.
             self.intake.drain()
+        if not event_mode:
+            release_inactive = getattr(self.dispatcher, "release_inactive", None)
+            if callable(release_inactive):
+                release_inactive(
+                    f"{repository_id}:pr:",
+                    (f"{repository_id}:pr:{item['number']}" for item in open_prs),
+                )
+        elif (
+            payload.get("action") == "closed"
+            and ((payload.get("repository") or {}).get("full_name") or "").lower()
+            == self.repository.lower()
+            and isinstance(payload.get("pull_request"), dict)
+            and payload["pull_request"].get("number") is not None
+        ):
+            release = getattr(self.dispatcher, "release", None)
+            if callable(release):
+                release(f"{repository_id}:pr:{payload['pull_request']['number']}")
         if failures:
             raise RuntimeError(
                 "Reviewer scan failed for PRs: "
