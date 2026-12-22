@@ -1049,6 +1049,21 @@
         "harbor",
         "swe-smith"
       ]
+    },
+    {
+      "name": "kling-ai",
+      "source": "./skills/kling-ai",
+      "description": "Generate and edit AI videos, images, synchronized audio, and reusable Elements with KLING AI Official Remote MCP (Global & China Mainland), including Kling 4.5 Preview, Image 4.0, Omni-Ref, Motion Control, and Audio 1.0.",
+      "category": "integrations",
+      "keywords": [
+        "kling",
+        "kling-ai",
+        "video-generation",
+        "image-generation",
+        "audio-generation",
+        "kling-4.5-preview",
+        "mcp"
+      ]
     }
   ]
 }
