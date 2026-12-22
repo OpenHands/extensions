@@ -1,0 +1,49 @@
+{
+  "id": "mint",
+  "name": "Mint",
+  "description": "Generate and revise 3D models, worlds, and PBR materials from text or reference images, then retrieve the finished GLB assets - through Mint's official hosted MCP server.",
+  "categories": [
+    "Design"
+  ],
+  "appUrl": "https://mint.gg",
+  "docsUrl": "https://docs.mint.gg/integrations/mcp",
+  "notes": "OAuth 2.1 with PKCE and dynamic client registration is handled by Mint's hosted MCP server. No client credentials required - sign in with your Mint account when the authentication flow starts. Tool discovery works before sign-in; generation consumes Mint Credits.",
+  "logoUrl": "https://mcp.mint.gg/brand/mint_icon_mint.png",
+  "keywords": [
+    "mint",
+    "3d",
+    "3d-models",
+    "glb",
+    "gltf",
+    "text-to-3d",
+    "image-to-3d",
+    "pbr",
+    "materials",
+    "mcp"
+  ],
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.mint.gg/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "clientAuthentication": "none",
+          "pkce": true,
+          "scopes": [
+            "mint:read"
+          ],
+          "optionalScopes": [
+            "mint:projects:write",
+            "mint:generate:start",
+            "mint:generate:approve"
+          ]
+        }
+      }
+    }
+  ]
+}
