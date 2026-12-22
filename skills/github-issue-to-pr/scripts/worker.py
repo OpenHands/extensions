@@ -7,9 +7,84 @@ import main as workflow
 from agent_conversation import AgentConversationDispatcher
 from github_client import GitHubRepository, is_cloud_run, run_repositories
 
+_LLM_PROVENANCE_LINE_RE = re.compile(r"LLM profile: .* · Model: .*")
+_SUBMITTED_REVIEW_STATES = frozenset({"COMMENTED", "APPROVED", "CHANGES_REQUESTED"})
+_APPROVED_VERDICT = "✅ APPROVED"
+_CHANGES_REQUESTED_VERDICT = "🔄 CHANGES REQUESTED"
+_INCONCLUSIVE_VERDICT = "⏸ INCONCLUSIVE"
+_MAINTAINER_DECISION_VERDICT = "🛑 MAINTAINER DECISION REQUIRED"
+_CANONICAL_VERDICTS = frozenset(
+    {
+        _APPROVED_VERDICT,
+        _CHANGES_REQUESTED_VERDICT,
+        _INCONCLUSIVE_VERDICT,
+        _MAINTAINER_DECISION_VERDICT,
+    }
+)
+
+
+def _without_llm_provenance(body):
+    """Return a review body with any LLM provenance footer lines removed."""
+    return "\n".join(
+        line
+        for line in (body or "").splitlines()
+        if not _LLM_PROVENANCE_LINE_RE.fullmatch(line.strip())
+    ).strip()
+
+
+def _canonical_verdict(body):
+    """Extract the trailing canonical verdict line from a review body, if any."""
+    cleaned = _without_llm_provenance(body)
+    if not cleaned:
+        return None
+    last_line = cleaned.splitlines()[-1].strip()
+    return last_line if last_line in _CANONICAL_VERDICTS else None
+
 
 class IssueToPR(GitHubRepository):
     name = "github-issue-to-pr"
+
+    @property
+    def trigger_reviewer(self):
+        value = self.config.get("trigger_reviewer")
+        if value is None:
+            return "all-hands-bot"
+        return str(value).strip().lower()
+
+    def _native_review_requests_changes(self, pr):
+        """Whether the latest trusted exact-head native review requests changes."""
+        reviewer = self.trigger_reviewer
+        head_sha = (pr.get("head") or {}).get("sha") or ""
+        if not reviewer or not head_sha:
+            return False
+        trusted = []
+        for review in self.gh_pages(f"/pulls/{pr['number']}/reviews"):
+            if review.get("commit_id") != head_sha:
+                continue
+            author = ((review.get("user") or {}).get("login") or "").strip().lower()
+            if author != reviewer:
+                continue
+            state = (review.get("state") or "").upper()
+            if state not in _SUBMITTED_REVIEW_STATES:
+                continue
+            trusted.append(review)
+        for review in sorted(
+            trusted,
+            key=lambda item: (item.get("submitted_at") or "", int(item.get("id") or 0)),
+            reverse=True,
+        ):
+            verdict = _canonical_verdict(review.get("body") or "")
+            if verdict is not None:
+                return verdict == _CHANGES_REQUESTED_VERDICT
+        return False
+
+    def _needs_revision(self, pr):
+        if self.statuses(pr["head"]["sha"]).get("software-factory/review") in {
+            "failure",
+            "error",
+        }:
+            return True
+        return self._native_review_requests_changes(pr)
 
     def _workspace_instructions(self, branch, revision):
         token = self.token_name
@@ -138,10 +213,7 @@ class IssueToPR(GitHubRepository):
             issue = issues.get(issue_number)
             if issue is None:
                 continue
-            if self.statuses(pr["head"]["sha"]).get("software-factory/review") not in {
-                "failure",
-                "error",
-            }:
+            if not self._needs_revision(pr):
                 continue
             self._try_submit(
                 repository_id,
