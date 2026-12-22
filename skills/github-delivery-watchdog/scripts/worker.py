@@ -60,7 +60,10 @@ class DeliveryWatchdog(GitHubRepository):
             value == "success" for value in statuses.values()
         ) or not self.ci_passed(sha):
             return None
-        comparison = self.gh("GET", f"/compare/{pr['base']['sha']}...{sha}")
+        # The pull request's recorded base SHA can be stale after the base
+        # branch advances. Compare against the branch ref so accepted PRs are
+        # updated when they fall behind the current base tip.
+        comparison = self.gh("GET", f"/compare/{pr['base']['ref']}...{sha}")
         if comparison["status"] in ("behind", "diverged") and comparison.get(
             "behind_by", 0
         ):
