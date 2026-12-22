@@ -13,28 +13,22 @@
     "browser",
     "research"
   ],
-  "installHint": "Paste your TinyFish API key. It is sent as the X-API-Key header to TinyFish's hosted MCP server.",
+  "installHint": "Paste your TinyFish API key. It is sent as Authorization: Bearer <key> to TinyFish's hosted MCP server.",
   "connectionOptions": [
     {
-      "id": "api",
+      "id": "api-key",
       "provider": "mcp",
-      "auth": {
-        "strategy": "none"
-      },
       "transport": {
         "kind": "shttp",
-        "url": "https://agent.tinyfish.ai/mcp",
-        "headerFields": [
-          {
-            "key": "X-API-Key",
-            "label": "TinyFish API key",
-            "type": "password",
-            "required": true,
-            "placeholder": "sk-tinyfish-...",
-            "helperText": "API key from your TinyFish account.",
-            "helperLink": "https://agent.tinyfish.ai/api-keys"
-          }
-        ]
+        "url": "https://agent.tinyfish.ai/mcp"
+      },
+      "auth": {
+        "strategy": "bearer",
+        "credentialLabel": "TinyFish API key",
+        "credentialPlaceholder": "sk-tinyfish-...",
+        "credentialHelp": "Create one at [agent.tinyfish.ai/api-keys](https://agent.tinyfish.ai/api-keys). Sent as Authorization: Bearer <key>.",
+        "credentialSecretName": "TINYFISH_API_KEY",
+        "saveCredentialAsSecretByDefault": true
       }
     }
   ]
