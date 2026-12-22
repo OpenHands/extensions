@@ -83,9 +83,9 @@ CONFIG_FILENAME = "config.json"
 # max_new_per_run is a special case: hosts are expected to render it as a
 # JSON number inside config.json, but some setups have shipped it as a quoted
 # string ("1"), which is indistinguishable from the schema-generated form for
-# a text input. The worker coerces a whole-number string at load (see
-# load_config) so a host rendering quirk never takes an automation down at
-# import time.
+# a text input. parse_max_new_per_run coerces a whole-number string, both at
+# load and where the scan intake reads the raw config, so a host rendering
+# quirk never takes an automation down.
 _CONFIG_TYPES: dict[str, type] = {
     "repos": list,
     "trigger_label": str,
@@ -95,6 +95,29 @@ _CONFIG_TYPES: dict[str, type] = {
     "max_new_per_run": int,
     "openhands_url": str,
 }
+
+
+def parse_max_new_per_run(value: object) -> int:
+    """Return a max_new_per_run config value as a positive int.
+
+    Hosts have shipped max_new_per_run as a quoted string ("2" instead of 2)
+    even though the form field is numeric, so a whole-number string is accepted
+    and coerced; anything else (a float, "two", a bool, or a value below 1)
+    raises ValueError. load_config applies this at import, and the scan intake
+    applies it again to the raw config.json it is handed, so a rendering quirk
+    takes the automation down at neither point.
+    """
+    if isinstance(value, str):
+        if not (value.isascii() and value.isdigit()):
+            raise ValueError(f"max_new_per_run must be an integer, got {value!r}")
+        value = int(value)
+    # bool is an int in Python, so an unguarded int check would accept
+    # `"max_new_per_run": true` and then start `True` conversations.
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError(f"max_new_per_run must be int, got {type(value).__name__}")
+    if value < 1:
+        raise ValueError("max_new_per_run must be at least 1")
+    return value
 
 
 def load_config(directory: Path | None = None) -> dict:
@@ -119,19 +142,12 @@ def load_config(directory: Path | None = None) -> dict:
         if key not in raw:
             continue
         value = raw[key]
-        # Hosts have shipped max_new_per_run as a quoted string ("2" instead of
-        # 2) even though the form field is numeric. Accept a whole-number string
-        # and coerce it, so a rendering quirk never takes the automation down at
-        # import; anything else (a float, "two", a bool) is still a hard error.
-        if key == "max_new_per_run" and isinstance(value, str):
-            if not (value.isascii() and value.isdigit()):
-                raise SystemExit(
-                    f"{CONFIG_FILENAME}: max_new_per_run must be an integer, "
-                    f"got {value!r}"
-                )
-            value = int(value)
-        # bool is an int in Python, so an unguarded int check would accept
-        # `"max_new_per_run": true` and then start `True` conversations.
+        if key == "max_new_per_run":
+            try:
+                config[key] = parse_max_new_per_run(value)
+            except ValueError as e:
+                raise SystemExit(f"{CONFIG_FILENAME}: {e}") from None
+            continue
         if not isinstance(value, expected) or (
             expected is int and isinstance(value, bool)
         ):
@@ -144,10 +160,6 @@ def load_config(directory: Path | None = None) -> dict:
         ):
             raise SystemExit(
                 f'{CONFIG_FILENAME}: repos must be a non-empty list of "owner/repo" strings'
-            )
-        if key == "max_new_per_run" and value < 1:
-            raise SystemExit(
-                f"{CONFIG_FILENAME}: max_new_per_run must be at least 1"
             )
         config[key] = value
     return config
