@@ -1,0 +1,64 @@
+{
+  "id": "api-indonesia",
+  "name": "API Indonesia",
+  "description": "Look up Indonesian regions, postal codes, public holidays, prayer times, schools, hospitals, earthquakes, exchange rates, and other official public data.",
+  "categories": [
+    "Data & analytics",
+    "Local & regional"
+  ],
+  "appUrl": "https://apiindonesia.id",
+  "docsUrl": "https://docs.apiindonesia.id",
+  "iconBg": "#C8102E",
+  "logoUrl": "https://apiindonesia.id/favicon.svg",
+  "keywords": [
+    "indonesia",
+    "regions",
+    "postal codes",
+    "holidays",
+    "prayer times",
+    "schools",
+    "hospitals",
+    "earthquakes",
+    "exchange rates",
+    "public data",
+    "mcp"
+  ],
+  "notes": "84 tools over official-source Indonesian public data. Sign-in uses OAuth 2.1 with dynamic client registration and PKCE; a bearer API key works too. Sign-up includes 3,000 free credits and failed requests are not billed.",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.apiindonesia.id/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "clientAuthentication": "none"
+        }
+      }
+    },
+    {
+      "id": "api",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.apiindonesia.id/mcp",
+        "headerFields": [
+          {
+            "key": "Authorization",
+            "label": "API Indonesia key",
+            "type": "password",
+            "required": true,
+            "helperText": "Create a key in the API Indonesia dashboard and paste it as Bearer <key>. Sign-up includes 3,000 free credits and failed requests are not billed.",
+            "helperLink": "https://dashboard.apiindonesia.id"
+          }
+        ]
+      },
+      "auth": {
+        "strategy": "none"
+      }
+    }
+  ]
+}
