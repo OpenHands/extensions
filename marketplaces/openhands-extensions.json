@@ -1049,6 +1049,19 @@
         "harbor",
         "swe-smith"
       ]
+    },
+    {
+        "name": "product-design-harness",
+        "source": "./skills/product-design-harness",
+        "description": "Review product directions, features, workflows, experiments, launches, and investments through User, Evidence, and Business flows before execution.",
+        "category": "design",
+        "keywords": [
+            "product-design",
+            "decision-review",
+            "ux3",
+            "evidence",
+            "product-management"
+        ]
     }
   ]
 }
