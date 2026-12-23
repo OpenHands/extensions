@@ -1049,6 +1049,20 @@
         "harbor",
         "swe-smith"
       ]
+    },
+    {
+        "name": "plugin-authoring",
+        "source": "./skills/plugin-authoring",
+        "description": "Inspect, install, validate, and troubleshoot OpenHands plugins and their boundaries with MCP servers, skills, and Apps.",
+        "category": "agent-authoring",
+        "keywords": [
+            "plugin",
+            "plugin.json",
+            "mcp",
+            "skills",
+            "apps",
+            "trust"
+        ]
     }
   ]
 }
