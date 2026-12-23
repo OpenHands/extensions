@@ -1,0 +1,64 @@
+{
+  "id": "1toolring",
+  "name": "1ToolRing",
+  "description": "Search the web, look up places, compare shopping prices, and read market data across thousands of pay-per-call tools billed from one prepaid balance.",
+  "categories": [
+    "Search",
+    "Data & analytics"
+  ],
+  "appUrl": "https://1toolring.com",
+  "docsUrl": "https://docs.1toolring.com/overview/",
+  "iconBg": "#2448FF",
+  "logoUrl": "https://1toolring.com/logo.svg",
+  "keywords": [
+    "search",
+    "web search",
+    "maps",
+    "places",
+    "shopping",
+    "prices",
+    "market data",
+    "stocks",
+    "crypto",
+    "web pages",
+    "mcp"
+  ],
+  "notes": "OAuth 2.1 with dynamic client registration and PKCE is the primary connection; a bearer API key works too. discover_tools and inspect_tool are free, the price is shown before every paid call, and failed calls are not charged.",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.1toolring.com/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "clientAuthentication": "none"
+        }
+      }
+    },
+    {
+      "id": "api",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.1toolring.com/mcp",
+        "headerFields": [
+          {
+            "key": "Authorization",
+            "label": "1ToolRing API key",
+            "type": "password",
+            "required": true,
+            "helperText": "Create a key in the 1ToolRing dashboard and paste it as Bearer <key>. Calls are billed from the account's prepaid balance.",
+            "helperLink": "https://app.1toolring.com"
+          }
+        ]
+      },
+      "auth": {
+        "strategy": "none"
+      }
+    }
+  ]
+}
