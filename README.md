@@ -188,7 +188,7 @@ Official skills and plugins for OpenHands — the open-source AI software engine
 | plain-english-content | skill | Write and edit clear, accessible prose in a plain English content style: active voice, front-loaded content, sentence... | — |
 | pr-review | plugin | Automated PR code review — analyzes diffs and posts inline review comments via the GitHub API. | — |
 | prd | skill | Generate a Product Requirements Document (PRD) for a new feature through an interactive clarifying-question workflow.... | `/prd` |
-| product-design-harness | skill | Review product directions, features, workflows, experiments, launches, and investments through User, Evidence, and Bu... | — |
+| product-design-harness | skill | Opt-in skill for reviewing product decisions through User, Evidence, and Business flows before execution. | — |
 | qa-changes | plugin | Validate pull request changes by actually running the code — setting up the environment, exercising changed behavior,... | — |
 | release-notes | plugin | Generate consistent, well-structured release notes from git history. Produces categorized changelog with breaking cha... | `/release-notes` |
 | research-brief | skill | Create a recurring automation that researches a topic using Tavily web search and publishes a structured brief to Not... | `/research-brief:setup` |

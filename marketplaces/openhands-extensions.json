@@ -1053,7 +1053,7 @@
     {
         "name": "product-design-harness",
         "source": "./skills/product-design-harness",
-        "description": "Review product directions, features, workflows, experiments, launches, and investments through User, Evidence, and Business flows before execution.",
+        "description": "Opt-in skill for reviewing product decisions through User, Evidence, and Business flows before execution.",
         "category": "design",
         "keywords": [
             "product-design",
