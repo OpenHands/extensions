@@ -9,7 +9,7 @@
   "appUrl": "https://ateve.ai",
   "docsUrl": "https://docs.ateve.ai/get-started/mcp",
   "logoUrl": "https://cdn.ateve.ai/mcp/ateve-96.png",
-  "notes": "Official hosted Streamable HTTP MCP server for Ateve Search with API-key (Bearer) auth.",
+  "notes": "Official hosted Streamable HTTP MCP server for Ateve Search. Supports keyless access for web search and URL fetching, or Bearer API-key auth for full tool access and higher limits.",
   "keywords": [
     "search",
     "web",
@@ -19,6 +19,19 @@
     "ateve"
   ],
   "connectionOptions": [
+    {
+      "id": "none",
+      "provider": "mcp",
+      "auth": {
+        "strategy": "none",
+        "apiKeyOptional": true
+      },
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.ateve.ai/mcp",
+        "apiKeyOptional": true
+      }
+    },
     {
       "id": "api",
       "provider": "mcp",
