@@ -6,6 +6,7 @@
 */
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 import { dirname, join } from "node:path";
@@ -854,7 +855,7 @@ describe("manager control", () => {
   const badgeText = (container) => container.querySelector("#mgr-text").textContent;
 
   it("offers to start a manager when the workspace has none", async () => {
-    const { container, dispose } = await mount(workspace());
+    const { container, calls, dispose } = await mount(workspace());
     const badge = container.querySelector("#mgr-badge");
     assert.equal(badgeText(container), "Start manager");
     assert.ok(badge.classList.contains("start"), "orange start state");
@@ -863,6 +864,7 @@ describe("manager control", () => {
       true,
       "nothing to stop yet",
     );
+    assert.ok(calls.every(({ method }) => method !== "POST"));
     dispose();
   });
 
@@ -883,6 +885,11 @@ describe("manager control", () => {
       assert.match(url, /^https:\/\/canvas\.example\/api\/automation\/v1\/uploads\?/);
       assert.equal(init.headers["Content-Type"], "application/gzip");
       assert.ok(init.body instanceof Blob, "the gzip bytes go up as a blob");
+      const input = Buffer.from(await init.body.arrayBuffer());
+      for (const filename of ["main.py", "vibectl.py", "vibestore.py"]) {
+        const packaged = execFileSync("tar", ["-xzOf", "-", filename], { input, encoding: "utf8" });
+        assert.equal(packaged, readFileSync(join(here, "..", "src", "automation", filename), "utf8"));
+      }
 
       const created = calls.find((c) => c.method === "POST" && c.path === "/api/automation/v1");
       assert.ok(created, "automation created");
@@ -935,6 +942,7 @@ describe("manager control", () => {
     assert.deepEqual(patch.body, { enabled: false });
     assert.equal(automations["auto-1"].enabled, false, "the automation is kept, disabled");
     assert.equal(container.querySelector("#mgr-stop").hasAttribute("hidden"), true);
+    assert.ok(calls.every(({ method }) => method !== "POST"));
     dispose();
   });
 

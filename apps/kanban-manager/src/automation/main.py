@@ -24,10 +24,12 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -471,7 +473,7 @@ Do not select or recommend Anthropic profiles for manager-dispatched work. Passi
 **The user's choice wins**: a ticket with a non-null `requested_model` runs on that profile, and passing `--ticket <ticket_id>` applies it for you — your `--profile` is ignored for that ticket. A null `requested_model` is "manager's choice": you pick from the GPT tiers above. Each ticket also carries `budget_usd`, the spend cap its worker gets; a worker that hits it is paused automatically and its card is moved to needs_input, so do not restart it without a new instruction from the user."""
 
 
-def build_manager_prompt(ws: dict, tickets: list[dict]) -> str:
+def build_manager_prompt(ws: dict, tickets: list[dict], manager_id: str | None = None) -> str:
     board_json = json.dumps(
         [
             {
@@ -522,6 +524,9 @@ def build_manager_prompt(ws: dict, tickets: list[dict]) -> str:
         "`git fetch origin` and rebase onto the latest default branch right before pushing, so concurrent "
         "workers never land on a stale base."
     )
+    cli = shlex.quote(VIBECTL)
+    if manager_id:
+        cli += f" --manager-id {manager_id}"
     return f"""You are the **Vibe Manager** for the project at `{WORKSPACE_PATH}` (workspace id `{WORKSPACE_ID}`).
 You manage a kanban queue of vibecoding tickets and a pool of worker agent conversations. You do NOT write feature code yourself — you dispatch and coordinate workers.
 
@@ -534,24 +539,24 @@ You manage a kanban queue of vibecoding tickets and a pool of worker agent conve
 - max concurrent worker conversations: **{ws['max_concurrent']}**
 - {push_instructions}
 
-## Board control (run `{VIBECTL}` from the terminal)
+## Board control (run `{cli}` from the terminal)
 
 Every command prints JSON. A non-zero exit means it failed — read the `error` field rather than assuming success. The workspace id and project path are already in the environment, so you never pass them.
 
-- **Update a ticket**: `{VIBECTL} patch <ticket_id> [options]`
+- **Update a ticket**: `{cli} patch <ticket_id> [options]`
   Options (all optional): `--status pending|in_progress|needs_input|finished`, `--title` (see the title rule below), `--conversation-id`, `--pr-url`, `--manager-note` (STATUS-ONLY one-liner shown on the card — see the note style rule; ALSO the contract for deferrals — see below), `--dispatched-entry-count <int>` (entries you have relayed so far), `--append-entry` (visible manager comment on the ticket thread).
-- **Re-read the board**: `{VIBECTL} snapshot`
+- **Re-read the board**: `{cli} snapshot`
 
 {model_selection_instructions()}
 
 Worker dispatch — workers ALWAYS work in a git worktree, never in the main checkout. The worktree is provisioned for you, its path is appended to the worker's prompt, and the conversation is filed under the right workspace in the UI.
 
-- **Start a worker**: `{VIBECTL} dispatch --ticket <ticket_id> --prompt-file <file> --title "🎫 <short summary>" [--profile <model>]`
+- **Start a worker**: `{cli} dispatch --ticket <ticket_id> --prompt-file <file> --title "🎫 <short summary>" [--profile <model>]`
   Write the task prompt to a file first (heredoc or the file editor) — do NOT try to pass a long multi-line prompt as a shell argument.
   ALWAYS pass `--ticket`: it applies the model the user requested on that ticket (see Model selection).
   Prints `{{"id": "<conversation_id>", ...}}` — immediately patch that id onto the ticket along with `--status in_progress`.
-- **Follow up on an existing conversation**: `{VIBECTL} followup <conv_id> --ticket <ticket_id> --prompt-file <file> [--profile <model>]`
-- **Inspect a conversation**: `{VIBECTL} conversation <conv_id> [--final-response]`
+- **Follow up on an existing conversation**: `{cli} followup <conv_id> --ticket <ticket_id> --prompt-file <file> [--profile <model>]`
+- **Inspect a conversation**: `{cli} conversation <conv_id> [--final-response]`
   Prints `execution_status` (running|idle|finished|error|stuck|paused), the model, and optionally the worker's final report.
 
 ## Your job this run
@@ -578,16 +583,20 @@ Worker dispatch — workers ALWAYS work in a git worktree, never in the main che
 Be decisive and terse. When done, summarize what you dispatched/updated in one short final message."""
 
 
-def start_manager_conversation(prompt: str) -> str:
+def start_manager_conversation(ws: dict, tickets: list[dict]) -> str:
+    origin_tags = vibestore.automation_tags_from_env()
+    manager_id = str(uuid.uuid4()) if origin_tags else None
     d = vibestore.start_conversation(
         WORKSPACE_PATH,
-        prompt,
+        build_manager_prompt(ws, tickets, manager_id),
         title=f"🧠 Vibe Manager — {WORKSPACE_NAME} {time.strftime('%m-%d %H:%M')}",
         role="manager",
         # The manager only reads/updates AGENTS.md; workers get the worktrees.
         worktree=False,
         max_iterations=200,
         ws_id=WORKSPACE_ID,
+        new_conversation_id=manager_id,
+        origin_tags=origin_tags,
     )
     return d["id"]
 
@@ -637,8 +646,7 @@ def main() -> None:
     )
 
     if kick:
-        prompt = build_manager_prompt(ws, tickets)
-        conv_id = start_manager_conversation(prompt)
+        conv_id = start_manager_conversation(ws, tickets)
         print(f"manager kicked off: {CANVAS_BASE}/conversations/{conv_id}")
         state.update({
             "manager_conversation_id": conv_id,
