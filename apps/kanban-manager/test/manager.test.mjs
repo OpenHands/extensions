@@ -113,6 +113,11 @@ test("manager and worker launches carry only the provenance of their run", async
       launches.push(body);
       result = { id: body.conversation_id };
     }
+    const manager = launches.find((item) =>
+      request.url === `/api/conversations/${item.conversation_id}?include_skills=false`);
+    if (manager && request.method === "GET") {
+      result = { id: manager.conversation_id, tags: { ...manager.tags, unrelated: "skip" } };
+    }
     if (request.url.startsWith("/api/conversations/existing")) {
       followup.push([request.method, request.url, body]);
       result = { tags: existingTags };
@@ -172,6 +177,16 @@ test("manager and worker launches carry only the provenance of their run", async
   const firstWorker = await launchWorker(firstManager, { AUTOMATION_RUN_ID: "unrelated" });
   assert.deepEqual(firstWorker.tags, { ...workerTags, ...firstOrigin });
   assert.ok(!Object.hasOwn(firstWorker, "trigger"));
+  const count = launches.length;
+  for (const flags of [
+    ["--manager-id", firstWorker.conversation_id],
+    ["--manager-id", firstManager.conversation_id, "--working-dir", join(root, "other")],
+  ]) {
+    await assert.rejects(run(cli, [...flags, "dispatch", "--prompt", "test", "--no-worktree"], {
+      env, cwd: workspace,
+    }), /expected a manager from this workspace/);
+  }
+  assert.equal(launches.length, count);
   assert.deepEqual((await launchWorker(secondManager)).tags, { ...workerTags, ...secondOrigin });
 
   const manualEnv = {

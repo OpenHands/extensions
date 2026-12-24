@@ -26,7 +26,6 @@ from pathlib import Path
 STATUSES = ("pending", "in_progress", "needs_input", "finished")
 VERIFIED = "verified"
 WORKTREE_ROOT = Path("/tmp/conversation-worktrees")
-MANAGER_AUTOMATION_CONTEXT = "VIBE_AUTOMATION_CONTEXT"
 
 
 def store_root() -> Path:
@@ -591,6 +590,7 @@ def start_conversation(
     max_iterations: int = 500,
     ws_id: str | None = None,
     ticket_id: str | None = None,
+    new_conversation_id: str | None = None,
     origin_tags: dict[str, str] | None = None,
 ) -> dict:
     """Start a worker/manager conversation, or follow up on an existing one.
@@ -616,7 +616,7 @@ def start_conversation(
             "conversation_url": f"{canvas_base()}/conversations/{conversation_id}",
         }
 
-    conv_id = str(uuid.uuid4())
+    conv_id = new_conversation_id or str(uuid.uuid4())
     # Resolve settings (and validate llm_profile) BEFORE provisioning the
     # worktree, so an unknown profile never leaks one.
     settings = agent_settings_payload(llm_profile)
