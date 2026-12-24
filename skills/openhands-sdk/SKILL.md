@@ -209,6 +209,8 @@ Source: [`examples/`](https://github.com/OpenHands/software-agent-sdk/tree/main/
 - [`60_decision_model.py`](https://github.com/OpenHands/software-agent-sdk/blob/main/examples/01_standalone_sdk/60_decision_model.py)
 - [`61_decision_model_agent_gate.py`](https://github.com/OpenHands/software-agent-sdk/blob/main/examples/01_standalone_sdk/61_decision_model_agent_gate.py)
 - [`62_decision_model_custom_provider.py`](https://github.com/OpenHands/software-agent-sdk/blob/main/examples/01_standalone_sdk/62_decision_model_custom_provider.py)
+- [`63_goal_completion_check.py`](https://github.com/OpenHands/software-agent-sdk/blob/main/examples/01_standalone_sdk/63_goal_completion_check.py)
+- [`64_goal_rollout.py`](https://github.com/OpenHands/software-agent-sdk/blob/main/examples/01_standalone_sdk/64_goal_rollout.py)
 
 ### [`02_remote_agent_server/`](https://github.com/OpenHands/software-agent-sdk/tree/main/examples/02_remote_agent_server)
 
