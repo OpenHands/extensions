@@ -283,7 +283,7 @@ with OpenHandsCloudWorkspace(
 When an automation script starts a conversation, preserve the trace context that the automation service injected into the run. This links the conversation span to the triggering webhook, scheduler dispatch, and run record.
 
 - SDK conversations: pass `**automation_conversation_kwargs()` into every `Conversation(...)` call.
-- Direct agent-server API calls: merge `automation_observability_headers()` into the headers for each `POST /api/conversations` request.
+- For direct API calls, merge the automation tags into the JSON body under `tags` for `POST /api/conversations` or `POST /api/v1/app-conversations`. Include `automation_observability_headers()` when calling the agent server directly.
 - If you add your own conversation tags, pass them through `conversation_tags={...}` instead of replacing the helper output.
 
 ```python
@@ -293,17 +293,23 @@ from openhands.sdk.automation import (
     automation_observability_headers,
 )
 
+launch_kwargs = automation_conversation_kwargs()
+tags = launch_kwargs.get("tags")
+if tags and (name := tags.get("automationname")):
+    tags["automationname"] = name[:256]
+
 conversation = Conversation(
     agent=agent,
     workspace=workspace,
-    **automation_conversation_kwargs(),
+    **launch_kwargs,
 )
 
 headers = {
     "X-Session-API-Key": api_key,
     **automation_observability_headers(span_name="automation.conversation"),
 }
-# Use these headers when creating a backend conversation directly.
+if tags:
+    payload["tags"] = {**(payload.get("tags") or {}), **tags}
 # httpx.post(f"{agent_url}/api/conversations", headers=headers, json=payload)
 ```
 
@@ -710,7 +716,9 @@ The automation service injects these environment variables into every run, excep
 | `OH_SESSION_API_KEYS_0` | `SESSION_API_KEY` | Session API key. Used as `cloud_api_key` for `OpenHandsCloudWorkspace`, and as `X-Session-API-Key` for REST API calls |
 | `AUTOMATION_CALLBACK_URL` | — | POST here to mark the run complete (done automatically by `OpenHandsCloudWorkspace.__exit__`, or manually in no-LLM scripts) |
 | `AUTOMATION_CALLBACK_API_KEY` | — | Bearer token for the completion callback POST |
-| `AUTOMATION_RUN_ID` | — | Run ID to include in the completion callback payload |
+| `AUTOMATION_RUN_ID` | — | Run ID to include in the completion callback payload and in the `automationrunid` conversation tag |
+| `AUTOMATION_ID` | — | Automation ID to include in the `automationid` conversation tag |
+| `AUTOMATION_NAME` | — | Automation name to include in the `automationname` conversation tag, up to 256 characters |
 | `AUTOMATION_EVENT_PAYLOAD` | — | JSON with trigger context: `automation_id`, `automation_name`, `trigger` type, and (for webhook runs) the raw event payload |
 | `AUTOMATION_API_URL` | — | Base URL of the automation service (e.g., `https://app.all-hands.dev/api/automation`). Used to reach the KV store API |
 | `AUTOMATION_KV_TOKEN` | — | Bearer token for the KV store API. Present whenever the service has `AUTOMATION_KV_SECRET` configured. Check for this variable to detect KV availability |

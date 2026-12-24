@@ -73,6 +73,18 @@ def _kv_request(key: str, method: str, value: dict | None = None) -> dict | None
     return body.get("value") if method == "GET" else body
 
 
+def _automation_tags() -> dict[str, str]:
+    run_id = os.environ.get("AUTOMATION_RUN_ID")
+    if not run_id:
+        return {}
+    tags = {"automationrunid": run_id, "automationtrigger": "automation"}
+    if automation_id := os.environ.get("AUTOMATION_ID"):
+        tags["automationid"] = automation_id
+    if automation_name := os.environ.get("AUTOMATION_NAME"):
+        tags["automationname"] = automation_name[:256]
+    return tags
+
+
 class CloudConversations:
     """The conversations of a run on OpenHands Cloud or Enterprise.
 
@@ -114,6 +126,8 @@ class CloudConversations:
             # Without one the API launches the member's active profile, or the
             # default settings when none is active.
             body["agent_profile_id"] = str(profile_id)
+        if tags := _automation_tags():
+            body["tags"] = tags
         self._request("POST", "/api/v1/app-conversations", body)
 
     def agent_profiles(self) -> list[dict]:
@@ -442,6 +456,7 @@ class AgentConversationDispatcher:
                     conversation_id=conversation_id,
                     agent_profile_id=self.profile_id,
                     secrets=self._secrets,
+                    tags=_automation_tags(),
                     initial_message=SendMessageRequest(
                         content=[TextContent(text=_render(prompt, conversation_id))],
                         run=True,
@@ -537,6 +552,7 @@ class AgentConversationDispatcher:
                 conversation_id=UUID(conversation_id),
                 agent_profile_id=self.profile_id,
                 secrets=self._secrets,
+                tags=_automation_tags(),
                 initial_message=SendMessageRequest(
                     content=[TextContent(text=prompt)], run=True
                 ),
