@@ -1,0 +1,40 @@
+{
+  "id": "ateve",
+  "name": "Ateve",
+  "description": "Web, image, and video search, clean Markdown URL fetching, and structured evaluations built for AI agents.",
+  "categories": [
+    "Search",
+    "Research"
+  ],
+  "appUrl": "https://ateve.ai",
+  "docsUrl": "https://docs.ateve.ai/get-started/mcp",
+  "logoUrl": "https://cdn.ateve.ai/mcp/ateve-96.png",
+  "notes": "Official hosted Streamable HTTP MCP server for Ateve Search with API-key (Bearer) auth.",
+  "keywords": [
+    "search",
+    "web",
+    "research",
+    "fetch",
+    "markdown",
+    "ateve"
+  ],
+  "connectionOptions": [
+    {
+      "id": "api",
+      "provider": "mcp",
+      "auth": {
+        "strategy": "bearer",
+        "authModes": [
+          "bearer"
+        ],
+        "credentialLabel": "Ateve API key",
+        "credentialPlaceholder": "Paste your Ateve API key",
+        "credentialHelp": "Create an API key in the [Ateve Dashboard](https://app.ateve.ai/). Sent as Authorization: Bearer <token>."
+      },
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.ateve.ai/mcp"
+      }
+    }
+  ]
+}
