@@ -20,6 +20,7 @@ without parsing prose.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import sys
@@ -84,6 +85,20 @@ def cmd_patch(args) -> int:
     return _out(vibestore.patch_ticket(args.workspace_id, args.ticket_id, **fields))
 
 
+def _dispatch_tags() -> dict[str, str]:
+    context = os.environ.get(vibestore.MANAGER_AUTOMATION_CONTEXT)
+    if not context:
+        return vibestore.automation_tags_from_env()
+    tags = json.loads(base64.b64decode(context, altchars=b"-_", validate=True))
+    if isinstance(tags, dict):
+        origin = vibestore.automation_tags(
+            tags.get("automationrunid"), tags.get("automationid"), tags.get("automationname"),
+        )
+        if origin:
+            return origin
+    raise ValueError("invalid manager automation context")
+
+
 def cmd_dispatch(args) -> int:
     return _out(vibestore.start_conversation(
         args.working_dir,
@@ -94,6 +109,7 @@ def cmd_dispatch(args) -> int:
         worktree=not args.no_worktree,
         ws_id=args.workspace_id,
         ticket_id=args.ticket,
+        origin_tags=_dispatch_tags(),
     ))
 
 

@@ -20,10 +20,12 @@ The manager runs asynchronously; subsequent cycles skip while it is running.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import re
+import shlex
 import sys
 import time
 import urllib.error
@@ -471,7 +473,7 @@ Do not select or recommend Anthropic profiles for manager-dispatched work. Passi
 **The user's choice wins**: a ticket with a non-null `requested_model` runs on that profile, and passing `--ticket <ticket_id>` applies it for you — your `--profile` is ignored for that ticket. A null `requested_model` is "manager's choice": you pick from the GPT tiers above. Each ticket also carries `budget_usd`, the spend cap its worker gets; a worker that hits it is paused automatically and its card is moved to needs_input, so do not restart it without a new instruction from the user."""
 
 
-def build_manager_prompt(ws: dict, tickets: list[dict]) -> str:
+def build_manager_prompt(ws: dict, tickets: list[dict], origin_tags: dict[str, str]) -> str:
     board_json = json.dumps(
         [
             {
@@ -522,6 +524,12 @@ def build_manager_prompt(ws: dict, tickets: list[dict]) -> str:
         "`git fetch origin` and rebase onto the latest default branch right before pushing, so concurrent "
         "workers never land on a stale base."
     )
+    worker_dispatch = f"{shlex.quote(VIBECTL)} dispatch"
+    if origin_tags:
+        context = base64.urlsafe_b64encode(
+            json.dumps(origin_tags, ensure_ascii=False).encode(),
+        ).decode("ascii")
+        worker_dispatch = f"{vibestore.MANAGER_AUTOMATION_CONTEXT}={context} {worker_dispatch}"
     return f"""You are the **Vibe Manager** for the project at `{WORKSPACE_PATH}` (workspace id `{WORKSPACE_ID}`).
 You manage a kanban queue of vibecoding tickets and a pool of worker agent conversations. You do NOT write feature code yourself — you dispatch and coordinate workers.
 
@@ -546,7 +554,8 @@ Every command prints JSON. A non-zero exit means it failed — read the `error` 
 
 Worker dispatch — workers ALWAYS work in a git worktree, never in the main checkout. The worktree is provisioned for you, its path is appended to the worker's prompt, and the conversation is filed under the right workspace in the UI.
 
-- **Start a worker**: `{VIBECTL} dispatch --ticket <ticket_id> --prompt-file <file> --title "🎫 <short summary>" [--profile <model>]`
+- **Start a worker**: `{worker_dispatch} --ticket <ticket_id> --prompt-file <file> --title "🎫 <short summary>" [--profile <model>]`
+  Use the full dispatch command, including any environment assignment shown.
   Write the task prompt to a file first (heredoc or the file editor) — do NOT try to pass a long multi-line prompt as a shell argument.
   ALWAYS pass `--ticket`: it applies the model the user requested on that ticket (see Model selection).
   Prints `{{"id": "<conversation_id>", ...}}` — immediately patch that id onto the ticket along with `--status in_progress`.
@@ -578,7 +587,7 @@ Worker dispatch — workers ALWAYS work in a git worktree, never in the main che
 Be decisive and terse. When done, summarize what you dispatched/updated in one short final message."""
 
 
-def start_manager_conversation(prompt: str) -> str:
+def start_manager_conversation(prompt: str, origin_tags: dict[str, str]) -> str:
     d = vibestore.start_conversation(
         WORKSPACE_PATH,
         prompt,
@@ -588,6 +597,7 @@ def start_manager_conversation(prompt: str) -> str:
         worktree=False,
         max_iterations=200,
         ws_id=WORKSPACE_ID,
+        origin_tags=origin_tags,
     )
     return d["id"]
 
@@ -637,8 +647,9 @@ def main() -> None:
     )
 
     if kick:
-        prompt = build_manager_prompt(ws, tickets)
-        conv_id = start_manager_conversation(prompt)
+        origin_tags = vibestore.automation_tags_from_env()
+        prompt = build_manager_prompt(ws, tickets, origin_tags)
+        conv_id = start_manager_conversation(prompt, origin_tags)
         print(f"manager kicked off: {CANVAS_BASE}/conversations/{conv_id}")
         state.update({
             "manager_conversation_id": conv_id,
