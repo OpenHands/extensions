@@ -833,14 +833,30 @@ def _own_reviews(reviews: list[dict], conversation_id: str) -> list[dict]:
     ]
 
 
+_FRONTMATTER_RE = re.compile(
+    r"\A\ufeff?---[ \t]*\r?\n.*?^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE
+)
+
+
+def _without_frontmatter(text: str) -> str:
+    """Return the guide without its skill frontmatter.
+
+    The documented guide is a skill file that lists `/codereview` as a trigger.
+    Left in the prompt, that keyword activates the public `code-review` skill,
+    whose output format conflicts with this prompt.
+    """
+    return _FRONTMATTER_RE.sub("", text, count=1)
+
+
 def _load_repo_review_guide(token: str, repo: str, base_sha: str) -> str | None:
     """Read the repo-specific review guide from the pull request's base commit.
 
     The guide becomes review instructions, so it is never read from the head,
     which the pull request author controls. The path is taken from
     ``REPO_REVIEW_GUIDE_PATH``. An empty path disables the feature. Returns the
-    file contents, or None if the file is absent or unreadable — a missing
-    guide is never fatal, the review simply proceeds without it.
+    file contents without frontmatter, or None if the file is absent or
+    unreadable — a missing guide is never fatal, the review simply proceeds
+    without it.
     """
     if not REPO_REVIEW_GUIDE_PATH:
         return None
@@ -859,7 +875,7 @@ def _load_repo_review_guide(token: str, repo: str, base_sha: str) -> str | None:
     except Exception as exc:
         print(f"  Warning: could not read repo review guide: {exc}")
         return None
-    return text.strip() or None
+    return _without_frontmatter(text).strip() or None
 
 
 def _build_review_prompt(

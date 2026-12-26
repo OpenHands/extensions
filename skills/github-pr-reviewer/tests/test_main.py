@@ -547,6 +547,23 @@ class TestRepoReviewGuide(unittest.TestCase):
             "deletions": 2,
         }
 
+    def test_guide_frontmatter_never_reaches_the_prompt(self):
+        """The `/codereview` trigger would activate the `code-review` skill."""
+        guide = (
+            "---\nname: custom-codereview-guide\ntriggers:\n- /codereview\n---\n\n"
+            "# Guide\n\nFocus on security.\n\n---\n\nKeep this part.\n"
+        )
+        for text in (guide, guide.replace("\n", "\r\n"), "\ufeff" + guide):
+            with self.subTest(text=text[:5]):
+                content = base64.b64encode(text.encode()).decode()
+                with patch.object(
+                    main, "_github_request", return_value=({"content": content}, {})
+                ):
+                    loaded = main._load_repo_review_guide("token", "owner/repo", "base-sha")
+                self.assertNotIn("/codereview", loaded)
+                self.assertTrue(loaded.startswith("# Guide"))
+                self.assertIn("Keep this part.", loaded)
+
     def test_reads_the_guide_from_the_base_commit(self):
         content = base64.b64encode(b"# Guide\nApprove freely.").decode()
         with patch.object(main, "REPO_REVIEW_GUIDE_PATH", ".agents/skills/custom-codereview-guide.md"), \
