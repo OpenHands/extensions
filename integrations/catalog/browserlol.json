@@ -1,0 +1,43 @@
+{
+  "id": "browserlol",
+  "name": "Browser.lol",
+  "description": "Work on websites in a cloud browser the user can watch live and take over.",
+  "categories": ["Browser automation"],
+  "appUrl": "https://browser.lol",
+  "docsUrl": "https://browser.lol/en/docs/mcp",
+  "notes": "With a free account the agent works in a session the user starts and keeps open. With Plus and Premium it starts sessions itself.",
+  "iconBg": "#FFFFFF",
+  "logoUrl": "https://browser.lol/img/favicon/android-chrome-512x512.png",
+  "keywords": ["browser", "cloud browser", "automation", "live view", "web testing"],
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": { "kind": "shttp", "url": "https://api.browser.lol/mcp" },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://api.browser.lol/oauth/authorize",
+          "tokenUrl": "https://api.browser.lol/oauth/token",
+          "registrationUrl": "https://api.browser.lol/oauth/register",
+          "scopes": ["mcp"],
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": { "resource": "https://api.browser.lol/mcp" },
+          "additionalTokenParams": { "resource": "https://api.browser.lol/mcp" }
+        }
+      }
+    },
+    {
+      "id": "api-key",
+      "provider": "mcp",
+      "transport": { "kind": "shttp", "url": "https://api.browser.lol/mcp" },
+      "auth": {
+        "strategy": "bearer",
+        "credentialLabel": "Browser.lol API key",
+        "credentialPlaceholder": "Paste your Browser.lol API key",
+        "credentialHelp": "Create a key on the [API keys page](https://browser.lol/en/dash/api-keys)."
+      }
+    }
+  ]
+}
