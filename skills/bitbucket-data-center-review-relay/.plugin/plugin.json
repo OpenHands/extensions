@@ -1,0 +1,13 @@
+{
+  "name": "bitbucket-data-center-review-relay",
+  "version": "1.0.0",
+  "description": "Send Bitbucket Data Center review comments to the OpenHands conversation that opened the pull request, after checking that it did.",
+  "author": {
+    "name": "OpenHands",
+    "email": "contact@all-hands.dev"
+  },
+  "homepage": "https://github.com/OpenHands/extensions",
+  "repository": "https://github.com/OpenHands/extensions",
+  "license": "MIT",
+  "keywords": ["bitbucket", "bitbucket-data-center", "pull-request", "code-review", "automation"]
+}

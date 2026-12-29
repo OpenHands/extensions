@@ -1,0 +1,129 @@
+{
+  "automationId": "bitbucket-data-center-review-relay",
+  "description": "Direct event setup that ships a script bundle on the built-in bitbucket_data_center source. The host packs main.py with the rendered config.json, uploads it and creates from the returned path; preflight runs earlier with a stand-in path. The create body validates against CreateAutomationRequest in OpenHands/automation (openhands/automation/schemas.py).",
+  "capabilities": "supported",
+  "blockedBy": [
+    "cronOnly",
+    "noCustomTarball",
+    "notReady"
+  ],
+  "scenarios": [
+    {
+      "id": "happy-path",
+      "description": "A picked repository and one ignored account. Preflight passes, the bundle is uploaded and the automation is created.",
+      "formValues": {
+        "repository": "https://bitbucket.example.com/scm/ENG/payments.git",
+        "ignoreAuthors": "ci-bot",
+        "source": "bitbucket_data_center",
+        "on": "pr:*"
+      },
+      "upload": {
+        "request": {
+          "method": "POST",
+          "path": "/v1/uploads",
+          "query": {
+            "name": "bitbucket-data-center-review-relay"
+          },
+          "contentType": "application/gzip",
+          "packs": [
+            "config.json",
+            "main.py"
+          ]
+        },
+        "response": {
+          "status": 201,
+          "body": {
+            "id": "5b0e6d2a-3c4f-4e71-9a8b-1d2c3e4f5a60",
+            "name": "bitbucket-data-center-review-relay",
+            "status": "COMPLETED",
+            "tarball_path": "oh-internal://uploads/5b0e6d2a-3c4f-4e71-9a8b-1d2c3e4f5a60"
+          }
+        }
+      },
+      "preflight": {
+        "request": {
+          "method": "POST",
+          "path": "/v1/validate",
+          "body": {
+            "automationId": "bitbucket-data-center-review-relay",
+            "endpoint": "/v1",
+            "draft": {
+              "name": "Bitbucket Data Center review feedback to the original conversation - https://bitbucket.example.com/scm/ENG/payments.git",
+              "trigger": {
+                "type": "event",
+                "source": "bitbucket_data_center",
+                "on": "pr:*",
+                "filter": "(eventKey == 'pr:reviewer:needs_work' || (eventKey == 'pr:comment:added' && !starts_with(comment.text || '', '[openhands]'))) && (ends_with(lower('https://bitbucket.example.com/scm/ENG/payments.git'), lower(join('', ['/scm/', pullRequest.toRef.repository.project.key, '/', pullRequest.toRef.repository.slug, '.git']))) || ends_with(lower('https://bitbucket.example.com/scm/ENG/payments.git'), lower(join('', ['/scm/', pullRequest.toRef.repository.project.key, '/', pullRequest.toRef.repository.slug]))))"
+              },
+              "tarball_path": "oh-internal://uploads/00000000-0000-0000-0000-000000000000",
+              "entrypoint": "python3 main.py",
+              "timeout": 420,
+              "template": {
+                "id": "bitbucket-data-center-review-relay",
+                "version": "1.0.0",
+                "config": {
+                  "repository": "https://bitbucket.example.com/scm/ENG/payments.git",
+                  "ignore_authors": "ci-bot"
+                }
+              }
+            }
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "valid": true,
+            "errors": []
+          }
+        }
+      },
+      "create": {
+        "request": {
+          "method": "POST",
+          "path": "/v1",
+          "body": {
+            "name": "Bitbucket Data Center review feedback to the original conversation - https://bitbucket.example.com/scm/ENG/payments.git",
+            "trigger": {
+              "type": "event",
+              "source": "bitbucket_data_center",
+              "on": "pr:*",
+              "filter": "(eventKey == 'pr:reviewer:needs_work' || (eventKey == 'pr:comment:added' && !starts_with(comment.text || '', '[openhands]'))) && (ends_with(lower('https://bitbucket.example.com/scm/ENG/payments.git'), lower(join('', ['/scm/', pullRequest.toRef.repository.project.key, '/', pullRequest.toRef.repository.slug, '.git']))) || ends_with(lower('https://bitbucket.example.com/scm/ENG/payments.git'), lower(join('', ['/scm/', pullRequest.toRef.repository.project.key, '/', pullRequest.toRef.repository.slug]))))"
+            },
+            "tarball_path": "oh-internal://uploads/5b0e6d2a-3c4f-4e71-9a8b-1d2c3e4f5a60",
+            "entrypoint": "python3 main.py",
+            "timeout": 420,
+            "template": {
+              "id": "bitbucket-data-center-review-relay",
+              "version": "1.0.0",
+              "config": {
+                "repository": "https://bitbucket.example.com/scm/ENG/payments.git",
+                "ignore_authors": "ci-bot"
+              }
+            }
+          }
+        },
+        "response": {
+          "status": 201,
+          "body": {
+            "id": "7c2d9e15-4b6a-4f3e-8d1c-0a9b8c7d6e51",
+            "name": "Bitbucket Data Center review feedback to the original conversation - https://bitbucket.example.com/scm/ENG/payments.git",
+            "trigger": {
+              "type": "event",
+              "source": "bitbucket_data_center",
+              "on": "pr:*",
+              "filter": "(eventKey == 'pr:reviewer:needs_work' || (eventKey == 'pr:comment:added' && !starts_with(comment.text || '', '[openhands]'))) && (ends_with(lower('https://bitbucket.example.com/scm/ENG/payments.git'), lower(join('', ['/scm/', pullRequest.toRef.repository.project.key, '/', pullRequest.toRef.repository.slug, '.git']))) || ends_with(lower('https://bitbucket.example.com/scm/ENG/payments.git'), lower(join('', ['/scm/', pullRequest.toRef.repository.project.key, '/', pullRequest.toRef.repository.slug]))))"
+            },
+            "tarball_path": "oh-internal://uploads/5b0e6d2a-3c4f-4e71-9a8b-1d2c3e4f5a60",
+            "entrypoint": "python3 main.py",
+            "timeout": 420,
+            "keep_alive": null,
+            "enabled": true,
+            "created_at": "2026-12-29T12:00:00Z",
+            "updated_at": "2026-12-29T12:00:00Z"
+          }
+        }
+      },
+      "selectedTrigger": "event"
+    }
+  ]
+}
