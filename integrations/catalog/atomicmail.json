@@ -1,0 +1,43 @@
+{
+  "id": "atomicmail",
+  "name": "Atomic Mail",
+  "description": "Search an AI agent's email inbox for a build alert or customer report, then read the original message.",
+  "categories": [
+    "Communication",
+    "Email"
+  ],
+  "appUrl": "https://dashboard.atomicmail.ai",
+  "docsUrl": "https://docs.atomicmail.ai/mcp-remote",
+  "notes": "Requests read access across the signed-in account's inboxes. Use a separate account to isolate one inbox.",
+  "keywords": [
+    "email for AI agents",
+    "agent email",
+    "mailbox",
+    "email search"
+  ],
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.atomicmail.ai/mcp"
+      },
+      "connectionModel": {
+        "principalType": "user",
+        "credentialScope": "account",
+        "resourceType": "inbox",
+        "resourceCardinality": "many",
+        "selectionMode": "runtime"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "scopes": [
+            "mail.read"
+          ]
+        }
+      }
+    }
+  ]
+}
