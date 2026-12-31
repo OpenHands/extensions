@@ -552,6 +552,32 @@ def canvas_base() -> str:
     return os.environ.get("VIBE_CANVAS_BASE", "https://canvas.rbren.io").rstrip("/")
 
 
+def automation_tags(run_id: object, automation_id: object, name: object) -> dict[str, str]:
+    if not isinstance(run_id, str) or not run_id:
+        return {}
+    tags = {"automationrunid": run_id, "automationtrigger": "automation"}
+    if isinstance(automation_id, str) and automation_id:
+        tags["automationid"] = automation_id
+    if isinstance(name, str) and name:
+        tags["automationname"] = name[:256]
+    return tags
+
+
+def automation_tags_from_env() -> dict[str, str]:
+    run_id = os.environ.get("AUTOMATION_RUN_ID")
+    automation_id = os.environ.get("AUTOMATION_ID")
+    name = os.environ.get("AUTOMATION_NAME")
+    if run_id and not (automation_id and name):
+        try:
+            event = json.loads(os.environ.get("AUTOMATION_EVENT_PAYLOAD", "{}"))
+        except json.JSONDecodeError:
+            event = {}
+        if isinstance(event, dict):
+            automation_id = automation_id or event.get("automation_id")
+            name = name or event.get("automation_name")
+    return automation_tags(run_id, automation_id, name)
+
+
 def start_conversation(
     working_dir: str,
     prompt: str,
@@ -564,6 +590,8 @@ def start_conversation(
     max_iterations: int = 500,
     ws_id: str | None = None,
     ticket_id: str | None = None,
+    new_conversation_id: str | None = None,
+    origin_tags: dict[str, str] | None = None,
 ) -> dict:
     """Start a worker/manager conversation, or follow up on an existing one.
 
@@ -588,7 +616,7 @@ def start_conversation(
             "conversation_url": f"{canvas_base()}/conversations/{conversation_id}",
         }
 
-    conv_id = str(uuid.uuid4())
+    conv_id = new_conversation_id or str(uuid.uuid4())
     # Resolve settings (and validate llm_profile) BEFORE provisioning the
     # worktree, so an unknown profile never leaks one.
     settings = agent_settings_payload(llm_profile)
@@ -610,7 +638,7 @@ def start_conversation(
         "initial_message": {"role": "user", "content": [{"text": prompt}], "run": True},
         "max_iterations": max_iterations,
         "autotitle": not title,
-        "tags": {"workspace": working_dir, "viberole": role},
+        "tags": {**(origin_tags or {}), "workspace": working_dir, "viberole": role},
     }
     try:
         created = agent_request("/api/conversations", "POST", body, timeout=120)

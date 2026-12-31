@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import sys
+import uuid
 
 
 def _defaults() -> dict:
@@ -84,6 +85,23 @@ def cmd_patch(args) -> int:
     return _out(vibestore.patch_ticket(args.workspace_id, args.ticket_id, **fields))
 
 
+def _dispatch_tags(args) -> dict[str, str]:
+    if not args.manager_id:
+        return vibestore.automation_tags_from_env()
+    manager = vibestore.agent_request(
+        f"/api/conversations/{args.manager_id}?include_skills=false", timeout=30,
+    )
+    tags = manager.get("tags") or {}
+    if tags.get("workspace") != args.working_dir or tags.get("viberole") != "manager":
+        raise ValueError("expected a manager from this workspace")
+    origin = vibestore.automation_tags(
+        tags.get("automationrunid"), tags.get("automationid"), tags.get("automationname"),
+    )
+    if not origin:
+        raise ValueError("manager has no automation run")
+    return origin
+
+
 def cmd_dispatch(args) -> int:
     return _out(vibestore.start_conversation(
         args.working_dir,
@@ -94,6 +112,7 @@ def cmd_dispatch(args) -> int:
         worktree=not args.no_worktree,
         ws_id=args.workspace_id,
         ticket_id=args.ticket,
+        origin_tags=_dispatch_tags(args),
     ))
 
 
@@ -136,6 +155,7 @@ def cmd_conversation(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="vibectl.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--manager-id", type=uuid.UUID, help="inherit automation tags from this manager")
     p.add_argument("--workspace-id", default=None,
                    help="defaults to VIBE_WORKSPACE_ID")
     p.add_argument("--working-dir", default=None,
