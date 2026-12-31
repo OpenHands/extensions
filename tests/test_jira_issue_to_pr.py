@@ -226,6 +226,10 @@ def test_a_cloud_run_starts_each_conversation_through_openhands_cloud(stub, run_
     assert conversation["headers"]["authorization"] == "Bearer openhands-key"
     assert conversation["body"]["title"] == "[ENG-1] Add a README"
     assert "ENG-1" in conversation["body"]["initial_message"]["content"][0]["text"]
+    assert conversation["body"]["tags"] == {
+        "automationtrigger": "automation",
+        "automationrunid": "run-1",
+    }
     assert stub.find("POST", "/api/conversations") == []
 
 
@@ -505,7 +509,7 @@ def test_a_local_run_cannot_reach_jira_through_a_connected_mcp_server(stub, run_
 
 def test_a_local_run_still_starts_conversations_on_the_agent_server(stub, run_script):
     # Arrange
-    env = local_env(stub)
+    env = {**local_env(stub), "AUTOMATION_ID": "automation-1", "AUTOMATION_NAME": "Jira issues"}
 
     # Act
     result = run_script(env)
@@ -514,6 +518,12 @@ def test_a_local_run_still_starts_conversations_on_the_agent_server(stub, run_sc
     assert result.returncode == 0, result.stderr
     [conversation] = stub.find("POST", "/api/conversations")
     assert conversation["headers"]["x-session-api-key"] == "session-key"
+    assert conversation["body"]["tags"] == {
+        "automationtrigger": "automation",
+        "automationrunid": "run-1",
+        "automationid": "automation-1",
+        "automationname": "Jira issues",
+    }
     [comment] = stub.find("POST", "/rest/api/3/issue/ENG-1/comment")
     assert comment_text(comment) == f"I'm on it: {stub.url}/conversations/local-conversation"
     assert stub.find("POST", "/api/v1/app-conversations") == []

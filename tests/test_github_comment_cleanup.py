@@ -492,6 +492,9 @@ def test_a_run_with_more_than_50_files_to_examine_sends_only_the_first_50(run, r
 
 
 def test_a_local_conversation_gets_the_clone_the_skill_and_only_the_token(main, monkeypatch, tmp_path):
+    monkeypatch.setenv("AUTOMATION_RUN_ID", "run-1")
+    monkeypatch.delenv("AUTOMATION_ID", raising=False)
+    monkeypatch.delenv("AUTOMATION_NAME", raising=False)
     sent = []
     monkeypatch.setattr(main, "_local_agent", lambda: {"kind": "Agent"})
     monkeypatch.setattr(main, "agent_request", lambda method, path, body=None, headers=None: (
@@ -505,12 +508,16 @@ def test_a_local_conversation_gets_the_clone_the_skill_and_only_the_token(main, 
     assert body["plugins"] == [main.SKILL_PLUGIN]
     assert list(body["secrets"]) == ["GITHUB_PERSONAL_ACCESS_TOKEN"]
     assert body["secrets"]["GITHUB_PERSONAL_ACCESS_TOKEN"]["kind"] == "LookupSecret"
+    assert body["tags"] == {"automationtrigger": "automation", "automationrunid": "run-1"}
 
 
 def test_a_cloud_conversation_uses_the_automations_agent_profile(monkeypatch, local_env):
     monkeypatch.delenv("AGENT_SERVER_URL")
     monkeypatch.setenv("OPENHANDS_CLOUD_API_URL", "https://app.invalid")
     monkeypatch.setenv("AUTOMATION_AGENT_PROFILE_ID", "profile-1")
+    monkeypatch.setenv("AUTOMATION_RUN_ID", "run-1")
+    monkeypatch.setenv("AUTOMATION_ID", "automation-1")
+    monkeypatch.setenv("AUTOMATION_NAME", "Code cleanup")
     module = load_scripts(monkeypatch, PLUGIN_SCRIPTS)
     sent = []
     monkeypatch.setattr(module, "cloud_request", lambda method, path, body=None: sent.append((method, path, body)))
@@ -522,6 +529,12 @@ def test_a_cloud_conversation_uses_the_automations_agent_profile(monkeypatch, lo
     assert body["conversation_id"] == conversation_id
     assert body["agent_profile_id"] == "profile-1"
     assert body["plugins"] == [module.SKILL_PLUGIN]
+    assert body["tags"] == {
+        "automationtrigger": "automation",
+        "automationrunid": "run-1",
+        "automationid": "automation-1",
+        "automationname": "Code cleanup",
+    }
     assert "secrets" not in body and "workspace" not in body
     assert "git clone" in module.build_prompt(REPO, "main", "b", ["a.py"], False, "GITHUB_TOKEN")
 

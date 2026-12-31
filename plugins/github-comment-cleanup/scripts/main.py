@@ -329,7 +329,20 @@ def _local_agent() -> dict:
     return {"kind": "Agent", "llm": llm, "tools": [{"name": "terminal"}, {"name": "file_editor"}]}
 
 
+def _automation_tags() -> dict[str, str]:
+    run_id = os.environ.get("AUTOMATION_RUN_ID")
+    if not run_id:
+        return {}
+    tags = {"automationrunid": run_id, "automationtrigger": "automation"}
+    if automation_id := os.environ.get("AUTOMATION_ID"):
+        tags["automationid"] = automation_id
+    if automation_name := os.environ.get("AUTOMATION_NAME"):
+        tags["automationname"] = automation_name[:256]
+    return tags
+
+
 def start_conversation(prompt: str, title: str, workspace_dir: Path | None, token_env: str) -> str:
+    tags = _automation_tags()
     message = {"role": "user", "content": [{"type": "text", "text": prompt}]}
     if IS_CLOUD:
         conversation_id = uuid.uuid4().hex
@@ -341,6 +354,8 @@ def start_conversation(prompt: str, title: str, workspace_dir: Path | None, toke
         }
         if os.environ.get("AUTOMATION_AGENT_PROFILE_ID"):
             body["agent_profile_id"] = os.environ["AUTOMATION_AGENT_PROFILE_ID"]
+        if tags:
+            body["tags"] = tags
         cloud_request("POST", "/api/v1/app-conversations", body)
         return conversation_id
     # Only the GitHub token is forwarded: the conversation reads files anyone who can
@@ -348,13 +363,16 @@ def start_conversation(prompt: str, title: str, workspace_dir: Path | None, toke
     lookup = {"kind": "LookupSecret", "url": f"/api/settings/secrets/{token_env}"}
     if session_key():
         lookup["headers"] = {"X-Session-API-Key": session_key()}
-    result = agent_request("POST", "/api/conversations", {
+    body = {
         "workspace": {"working_dir": str(workspace_dir)},
         "agent": _local_agent(),
         "initial_message": message,
         "plugins": [skill_plugin()],
         "secrets": {token_env: lookup},
-    })
+    }
+    if tags:
+        body["tags"] = tags
+    result = agent_request("POST", "/api/conversations", body)
     return result["id"]
 
 

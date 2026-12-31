@@ -756,6 +756,18 @@ def _cloud_request(method: str, path: str, body: dict | None = None):
         raise RuntimeError(f"OpenHands API {method} {path} → {exc.code}: {body_text}") from exc
 
 
+def _automation_tags() -> dict[str, str]:
+    run_id = os.environ.get("AUTOMATION_RUN_ID")
+    if not run_id:
+        return {}
+    tags = {"automationrunid": run_id, "automationtrigger": "automation"}
+    if automation_id := os.environ.get("AUTOMATION_ID"):
+        tags["automationid"] = automation_id
+    if automation_name := os.environ.get("AUTOMATION_NAME"):
+        tags["automationname"] = automation_name[:256]
+    return tags
+
+
 def _create_cloud_conversation(initial_message: str, title: str) -> str:
     """Start a conversation through the OpenHands API and return its id.
 
@@ -776,6 +788,8 @@ def _create_cloud_conversation(initial_message: str, title: str) -> str:
     profile_id = os.environ.get("AUTOMATION_AGENT_PROFILE_ID")
     if profile_id:
         body["agent_profile_id"] = profile_id
+    if tags := _automation_tags():
+        body["tags"] = tags
     _cloud_request("POST", "/api/v1/app-conversations", body)
     return conversation_id
 
@@ -838,6 +852,8 @@ def create_conversation(
     # The deployment's MCP servers are deliberately not forwarded: a connected
     # GitHub MCP server would hand the conversation the same write access the
     # empty secrets payload just withheld.
+    if tags := _automation_tags():
+        payload["tags"] = tags
     result = _oh_request(agent_url, api_key, "POST", "/api/conversations", payload)
     return result["id"]
 

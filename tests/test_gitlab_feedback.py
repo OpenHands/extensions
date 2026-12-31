@@ -219,8 +219,20 @@ class GitLabFeedbackTests(unittest.TestCase):
         os.environ["OPENHANDS_CLOUD_API_URL"] = self.url
         os.environ["AUTOMATION_API_URL"] = self.url
         os.environ["AUTOMATION_KV_TOKEN"] = "test-kv-token"
+        os.environ.update(
+            AUTOMATION_RUN_ID="run-1", AUTOMATION_ID="review", AUTOMATION_NAME="MR reviewer"
+        )
         self.poll("review")
         body = self.app["prompts"][0]
+        self.assertEqual(
+            body["tags"],
+            {
+                "automationtrigger": "automation",
+                "automationrunid": "run-1",
+                "automationid": "review",
+                "automationname": "MR reviewer",
+            },
+        )
         prompt = body["initial_message"]["content"][0]["text"]
         self.assertNotIn("workspace", body)
         self.assertIn("GITLAB_TOKEN", prompt)
@@ -426,8 +438,15 @@ class GitLabFeedbackTests(unittest.TestCase):
         self.assertEqual(len(self.app["prompts"]), 2)
 
     def test_local_conversations_use_unmasked_llm_key(self):
+        os.environ["AUTOMATION_RUN_ID"] = "run-1"
+        os.environ.pop("AUTOMATION_ID", None)
+        os.environ.pop("AUTOMATION_NAME", None)
         self.poll("review")
         self.poll("refine")
+        self.assertEqual(
+            [body["tags"] for body in self.app["prompts"]],
+            [{"automationtrigger": "automation", "automationrunid": "run-1"}] * 2,
+        )
         self.assertEqual(
             [body["agent"]["llm"]["api_key"] for body in self.app["prompts"]],
             ["test-llm-key", "test-llm-key"],

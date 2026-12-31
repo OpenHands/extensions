@@ -207,13 +207,28 @@ class State:
                      {"Authorization": f"Bearer {self.token}"})
 
 
+def _automation_tags() -> dict[str, str]:
+    run_id = os.environ.get("AUTOMATION_RUN_ID")
+    if not run_id:
+        return {}
+    tags = {"automationrunid": run_id, "automationtrigger": "automation"}
+    if automation_id := os.environ.get("AUTOMATION_ID"):
+        tags["automationid"] = automation_id
+    if automation_name := os.environ.get("AUTOMATION_NAME"):
+        tags["automationname"] = automation_name[:256]
+    return tags
+
+
 def _start_conversation(title, prompt, workspace_dir=None):
+    tags = _automation_tags()
     if _cloud():
         conversation_id = uuid.uuid4().hex
         body = {"conversation_id": conversation_id, "title": title,
                 "initial_message": {"role": "user", "content": [{"type": "text", "text": prompt}]}}
         if os.environ.get("AUTOMATION_AGENT_PROFILE_ID"):
             body["agent_profile_id"] = os.environ["AUTOMATION_AGENT_PROFILE_ID"]
+        if tags:
+            body["tags"] = tags
         _openhands("POST", "/api/v1/app-conversations", body)
         return conversation_id
     settings = _openhands("GET", "/api/settings", extra_headers={"X-Expose-Secrets": "plaintext"})
@@ -221,6 +236,8 @@ def _start_conversation(title, prompt, workspace_dir=None):
                       "tools": [{"name": "terminal"}, {"name": "file_editor"}]},
             "workspace": {"kind": "LocalWorkspace", "working_dir": str(workspace_dir or os.environ.get("WORKSPACE_BASE", "/workspace"))},
             "initial_message": {"content": [{"text": prompt}]}}
+    if tags:
+        body["tags"] = tags
     return _openhands("POST", "/api/conversations", body)["id"]
 
 

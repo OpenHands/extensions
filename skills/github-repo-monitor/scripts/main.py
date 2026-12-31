@@ -590,6 +590,18 @@ def _build_secrets_payload(agent_url: str, api_key: str) -> dict:
     return secrets
 
 
+def _automation_tags() -> dict[str, str]:
+    run_id = os.environ.get("AUTOMATION_RUN_ID")
+    if not run_id:
+        return {}
+    tags = {"automationrunid": run_id, "automationtrigger": "automation"}
+    if automation_id := os.environ.get("AUTOMATION_ID"):
+        tags["automationid"] = automation_id
+    if automation_name := os.environ.get("AUTOMATION_NAME"):
+        tags["automationname"] = automation_name[:256]
+    return tags
+
+
 def create_conversation(agent_url: str, api_key: str, initial_message: str) -> str:
     """Create an OpenHands conversation and return its ID.
 
@@ -614,6 +626,8 @@ def create_conversation(agent_url: str, api_key: str, initial_message: str) -> s
     if mcp_config:
         payload["mcp_config"] = mcp_config
 
+    if tags := _automation_tags():
+        payload["tags"] = tags
     result = _oh_request(agent_url, api_key, "POST", "/api/conversations", payload)
     return result["id"]
 

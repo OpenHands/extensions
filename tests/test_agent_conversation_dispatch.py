@@ -1,3 +1,4 @@
+import io
 import json
 from unittest.mock import MagicMock
 from urllib.error import HTTPError
@@ -55,6 +56,9 @@ def test_github_secret_falls_back_to_agent_server(monkeypatch):
 
 
 def test_new_subject_uses_selected_profile_and_persists_mapping(monkeypatch, tmp_path):
+    monkeypatch.setenv("AUTOMATION_RUN_ID", "run-1")
+    monkeypatch.setenv("AUTOMATION_ID", "automation-1")
+    monkeypatch.setenv("AUTOMATION_NAME", "Pull request automation")
     state = {}
     _fake_kv(monkeypatch, state)
     monkeypatch.setattr(agent_conversation, "_register_tools", lambda: None)
@@ -90,6 +94,12 @@ def test_new_subject_uses_selected_profile_and_persists_mapping(monkeypatch, tmp
     assert request.workspace.working_dir == str(tmp_path)
     assert request.agent_profile_id == UUID("11111111-1111-4111-8111-111111111111")
     assert request.secrets == scoped_secrets
+    assert request.model_dump(mode="json")["tags"] == {
+        "automationtrigger": "automation",
+        "automationrunid": "run-1",
+        "automationid": "automation-1",
+        "automationname": "Pull request automation",
+    }
     workspace.get_secrets.assert_called_once_with(
         agent_profile_id="11111111-1111-4111-8111-111111111111"
     )
@@ -107,6 +117,9 @@ def test_new_subject_uses_selected_profile_and_persists_mapping(monkeypatch, tmp
 
 
 def test_review_work_uses_configured_local_workspace(monkeypatch, tmp_path):
+    monkeypatch.setenv("AUTOMATION_RUN_ID", "review-run")
+    monkeypatch.delenv("AUTOMATION_ID", raising=False)
+    monkeypatch.delenv("AUTOMATION_NAME", raising=False)
     monkeypatch.setattr(agent_conversation, "_register_tools", lambda: None)
     monkeypatch.setenv("WORKSPACE_BASE", str(tmp_path))
     workspace = MagicMock()
@@ -129,6 +142,10 @@ def test_review_work_uses_configured_local_workspace(monkeypatch, tmp_path):
         host="http://agent", api_key="session", working_dir=str(tmp_path)
     )
     assert request.workspace.working_dir == str(tmp_path)
+    assert request.model_dump(mode="json")["tags"] == {
+        "automationtrigger": "automation",
+        "automationrunid": "review-run",
+    }
     conversation.close.assert_called_once_with()
 
 
@@ -457,6 +474,39 @@ def _cloud_dispatcher(monkeypatch, cloud):
     )
     monkeypatch.setattr(agent_conversation, "CloudConversations", lambda: cloud)
     return agent_conversation.AgentConversationDispatcher()
+
+
+def test_cloud_dispatcher_passes_product_tags(monkeypatch):
+    monkeypatch.setenv("OPENHANDS_CLOUD_API_URL", "https://cloud.example")
+    monkeypatch.setenv("OPENHANDS_API_KEY", "api-key")
+    monkeypatch.setenv("AUTOMATION_RUN_ID", "run-1")
+    monkeypatch.setenv("AUTOMATION_ID", "automation-1")
+    monkeypatch.setenv("AUTOMATION_NAME", "Pull request automation")
+    sent = []
+
+    def capture(req, **_kwargs):
+        assert req.get_method() == "POST"
+        assert req.full_url == "https://cloud.example/api/v1/app-conversations"
+        sent.append(json.loads(req.data))
+        return io.BytesIO(b"{}")
+
+    monkeypatch.setattr(agent_conversation, "urlopen", capture)
+    conversation_id = UUID("22222222-2222-4222-8222-222222222222")
+    profile_id = UUID("11111111-1111-4111-8111-111111111111")
+    agent_conversation.CloudConversations().start(
+        conversation_id, profile_id, "Review", "Read the PR."
+    )
+
+    [payload] = sent
+    assert payload["conversation_id"] == str(conversation_id)
+    assert payload["agent_profile_id"] == str(profile_id)
+    assert "trigger" not in payload
+    assert payload["tags"] == {
+        "automationtrigger": "automation",
+        "automationrunid": "run-1",
+        "automationid": "automation-1",
+        "automationname": "Pull request automation",
+    }
 
 
 def test_cloud_run_starts_a_new_subject_with_the_selected_profile(monkeypatch):
