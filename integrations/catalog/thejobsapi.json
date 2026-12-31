@@ -1,0 +1,27 @@
+{
+  "id": "thejobsapi",
+  "name": "The Jobs API",
+  "description": "Search a daily sample of 500 US job postings by title, city, state or remote status. Follow links to the original ads.",
+  "appUrl": "https://thejobsapi.com",
+  "docsUrl": "https://thejobsapi.com/docs/mcp",
+  "notes": "This read-only demo needs no account. The sample refreshes at midnight UTC. An empty result only describes the current sample.",
+  "keywords": [
+    "job search",
+    "hiring",
+    "employment",
+    "job postings"
+  ],
+  "connectionOptions": [
+    {
+      "id": "none",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://thejobsapi.com/mcp/demo"
+      },
+      "auth": {
+        "strategy": "none"
+      }
+    }
+  ]
+}
