@@ -1,6 +1,6 @@
 ---
 name: openhands-automation
-description: This skill should be used when the user asks to "create an automation", "schedule a task", "set up a cron job", "webhook integration", "event-triggered automation", or mentions automations, scheduled tasks, cron scheduling, or webhook events in OpenHands Cloud.
+description: This skill should be used when the user asks to "create an automation", "schedule a task", "set up a cron job", "webhook integration", "event-triggered automation", or mentions automations, scheduled tasks, cron scheduling, or webhook events in OpenHands Cloud. Also covers the beta factories and worklogs features: grouping automations in a factory and writing or reading a factory worklog.
 triggers:
 - automation
 - automations
@@ -14,6 +14,9 @@ triggers:
 - pull request automation
 - issue automation
 - /automation:create
+- worklog
+- worklogs
+- automation factory
 ---
 
 # OpenHands Automations
@@ -1273,6 +1276,17 @@ The **plugin spec automation** path is preferred when you can package the automa
 
 **When neither plugin spec nor a preset is the right fit** (raw tarball workflow, unusual packaging, or direct SDK lifecycle control), explain the options and let the user decide, exactly as for any other automation. If they choose the custom route, follow `references/custom-automation.md` and the *Custom Script Example (No LLM)* above.
 
+## Factories and Worklogs (Beta)
+
+A factory is a named group of automations, and a worklog is an append-only log scoped to a factory. Both are beta and must be enabled on the deployment: check `features` in `/api/automation/v1/capabilities` for `factories` and `features.worklogs` in `/api/license/status`, and if either is missing tell the user the feature is not enabled instead of working around it.
+
+- Create a factory with `POST /api/automation/v1/factories` (`{"name": "..."}`), and put an automation in it with `"factory_id"` in its create request.
+- The worklog routes live on the OpenHands server, not the automation service. A person or agent writes with the API key to `/api/organizations/{org_id}/factories/{factory_id}/entries`.
+- A run of a factory automation writes with `AUTOMATION_FACTORY_TOKEN` to `/api/service/worklog/entries`. No other token works there, and prompt and plugin presets do not pass the factory token to the agent, so use a script runner for worklog writes from a run.
+- Entries are plaintext and cannot be edited or deleted. Never write secrets into one.
+
+Read `references/factories-and-worklogs.md` for the endpoints, headers, limits, copy-paste commands and the preset caveat before building anything that uses them.
+
 ## Security Considerations
 
 Automations run agents with real tool access against real secrets, often triggered by content anyone can produce — a GitHub issue, a PR comment, a Slack message.
@@ -1287,3 +1301,4 @@ See `references/security.md` — also covers narrowing triggers and sender-level
 - **`references/custom-automation.md`** — Detailed guide for raw custom automations: tarball uploads, code structure (SDK and no-LLM), state persistence via the KV store, environment variables, validation rules, and complete examples. Consult this when the user explicitly needs raw tarball control instead of the preferred plugin-spec path.
 - **`references/ab-testing.md`** — A/B testing for plugin automations: defining variants with weights, experiment configuration, variant selection logic, observability via conversation tags, and complete examples. Consult this when a user wants to compare plugin versions or configurations.
 - **`references/security.md`** — Trust boundaries for automations: untrusted event content vs. verified sender, least-privilege secret scoping for spawned conversations, narrowing triggers, sender-level authorization, and verifying a script actually runs before deploying it. Consult this whenever an automation handles external/untrusted input (GitHub issues/PRs, Slack messages, any public-facing webhook) or forwards secrets to a spawned conversation.
+- **`references/factories-and-worklogs.md`** - Beta factories and worklogs: how to check they are enabled, create a factory, put automations in it, and write or read a worklog as a person, an agent or an automation run (run token, endpoints, headers, limits, and why prompt and plugin presets cannot use the run token). Consult this when the user mentions factories or worklogs.

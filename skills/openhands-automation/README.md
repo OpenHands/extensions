@@ -10,6 +10,7 @@ This skill is activated by keywords:
 - `cron job` / `cron schedule`
 - `webhook` / `webhooks`
 - `event trigger`
+- `worklog` / `worklogs` / `automation factory`
 - `github event`
 - `pull request automation`
 - `issue automation`
@@ -26,6 +27,7 @@ This skill is activated by keywords:
 - **JMESPath filters**: Match events based on payload content (labels, mentions, repos)
 - **Automation management**: List, update, enable/disable, and delete automations
 - **Manual dispatch**: Trigger automation runs on-demand
+- **Factories and worklogs (beta)**: Group automations in a factory, and write or read the factory's append-only worklog from a person, an agent or an automation run (see [references/factories-and-worklogs.md](references/factories-and-worklogs.md))
 
 ## API Base URL
 
