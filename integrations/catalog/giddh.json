@@ -1,0 +1,39 @@
+{
+  "id": "giddh",
+  "name": "Giddh",
+  "description": "Giddh is a cloud-based accounting and financial management platform that helps businesses manage invoicing, GST compliance, inventory, banking, expenses, and financial reporting from one place.",
+  "categories": [
+    "Finance",
+    "Accounting"
+  ],
+  "appUrl": "https://giddh.com/",
+  "docsUrl": "https://giddh.com/api",
+  "notes": "OAuth (protected-resource metadata published); initialize and tools/list work without sign-in",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.giddh.com/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://mcp.giddh.com/oauth/6adf1bd60cd5b8abf22e45a4/authorize",
+          "tokenUrl": "https://mcp.giddh.com/oauth/6adf1bd60cd5b8abf22e45a4/token",
+          "registrationUrl": "https://mcp.giddh.com/oauth/6adf1bd60cd5b8abf22e45a4/register",
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://mcp.giddh.com/mcp"
+          },
+          "additionalTokenParams": {
+            "resource": "https://mcp.giddh.com/mcp"
+          }
+        }
+      }
+    }
+  ],
+  "logoUrl": "https://storage.googleapis.com/stuff.thingsofbrand.com/giddh.com/images/imgf_giddh-icon.png"
+}
