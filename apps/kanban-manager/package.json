@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/extension.test.js test/manager.test.mjs",
+    "test": "node --test test/extension.test.js test/live.test.mjs test/manager.test.mjs",
     "check": "npm run build && npm test"
   },
   "devDependencies": {

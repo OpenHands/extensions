@@ -193,11 +193,17 @@ def _by_priority(ticket: dict) -> tuple:
     return (ticket.get("sort_order") or 0, ticket.get("created_at") or 0)
 
 
+def _is_deleted(ticket) -> bool:
+    """Tickets are removed by marking them, not by unlinking (see store.js)."""
+    return bool(ticket.get("deleted"))
+
+
 def read_board(ws_id: str) -> dict:
     """Rebuild the board from the per-ticket files.
 
     Falls back to a pre-split board.json so a workspace that has not been
-    migrated yet still reads correctly.
+    migrated yet still reads correctly. Tickets the app deleted are skipped in
+    both layouts, so a removed card is never dispatched or patched again.
     """
     directory = tickets_dir(ws_id)
     if not directory.is_dir():
@@ -205,6 +211,7 @@ def read_board(ws_id: str) -> dict:
             board_path(ws_id), {"version": 2, "workspace_id": ws_id, "tickets": []}
         )
         board.setdefault("tickets", [])
+        board["tickets"] = [t for t in board["tickets"] if not _is_deleted(t)]
         board["tickets"].sort(key=_by_priority)
         return board
 
@@ -213,7 +220,7 @@ def read_board(ws_id: str) -> dict:
         if not entry.is_dir():
             continue
         ticket = _read_json(entry / "ticket.json", None)
-        if ticket:
+        if ticket and not _is_deleted(ticket):
             tickets.append(ticket)
     tickets.sort(key=_by_priority)
     return {"version": 2, "workspace_id": ws_id, "tickets": tickets}

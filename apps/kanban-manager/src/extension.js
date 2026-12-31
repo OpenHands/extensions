@@ -139,7 +139,9 @@ const ACCENTS = [
 ];
 
 function workerDone(t) {
-  return DONE_CONV_STATUSES.has(t.conversation_status);
+  // A conversation that no longer exists cannot still be working, whatever a
+  // cached status from before it was deleted says.
+  return t.conversation_missing || DONE_CONV_STATUSES.has(t.conversation_status);
 }
 
 function activityNodes(act, done) {
@@ -207,6 +209,9 @@ export function mountBoard({ container, path, navigate, host }) {
     pollTimer: null,
     workspaceTimer: null,
     automationTimer: null,
+    // The pending destructive action behind the confirmation dialog.
+    confirm: null,
+    confirmReturnFocus: null,
     // manager chat: {wsId, conversationId, url, messages, cursor, status, action}
     chat: null,
     chatTimer: null,
@@ -288,6 +293,73 @@ export function mountBoard({ container, path, navigate, host }) {
       navigate(t.conversation_url);
     });
     return a;
+  }
+
+  /* A ticket whose conversation was deleted from Canvas says so, instead of
+     offering a link that opens a 404. */
+  function missingConversationChip() {
+    const chip = document.createElement("span");
+    chip.className = "chip convo missing";
+    chip.textContent = "conversation deleted";
+    chip.title = "The conversation this request was linked to no longer exists";
+    return chip;
+  }
+
+  function conversationChip(t, label) {
+    return t.conversation_missing ? missingConversationChip() : conversationLink(t, label);
+  }
+
+  /* -------------------------------------------------------------- notices */
+
+  /* Refusals and failures are user-facing: a destructive action that did not
+     happen has to say why, not log it. */
+  function notify(message) {
+    $("#notice-text").textContent = message;
+    $("#notice").hidden = false;
+  }
+
+  function clearNotice() {
+    $("#notice").hidden = true;
+    $("#notice-text").textContent = "";
+  }
+
+  /* ----------------------------------------------------------- confirmation */
+
+  /* Every destructive action goes through this dialog. Nothing is written
+     until the user presses the confirm button; Cancel, Escape and the backdrop
+     all dismiss it with no write at all. */
+  function confirmAction({ title, body, confirmLabel, run }) {
+    closeSettingsMenu();
+    closeAccentMenu();
+    state.confirm = { run };
+    state.confirmReturnFocus = document.activeElement;
+    $("#confirm-title").textContent = title;
+    $("#confirm-body").textContent = body;
+    $("#confirm-accept").textContent = confirmLabel;
+    $("#confirm").hidden = false;
+    $("#confirm-cancel").focus();
+  }
+
+  function closeConfirm() {
+    if (!state.confirm) return;
+    state.confirm = null;
+    $("#confirm").hidden = true;
+    const back = state.confirmReturnFocus;
+    state.confirmReturnFocus = null;
+    if (back?.isConnected) back.focus();
+  }
+
+  async function runConfirmed() {
+    const pending = state.confirm;
+    closeConfirm();
+    if (!pending) return;
+    try {
+      await pending.run();
+    } catch (e) {
+      /* Not "nothing was changed": a multi-step removal can fail between its
+         steps. What the user needs is that it did not finish and why. */
+      if (alive()) notify(`The cleanup did not finish: ${e.message}`);
+    }
   }
 
   /* --------------------------------------------------------- attachments */
@@ -524,6 +596,13 @@ export function mountBoard({ container, path, navigate, host }) {
     try {
       const data = await state.store.getBoard(state.ws.id);
       if (!alive() || state.store.writes !== writes) return;
+      if (!data.workspace) {
+        /* The record is gone from the index — removed in this tab or another
+           one. Nothing here can open that board any more. */
+        await selectWorkspace("");
+        if (alive()) await loadWorkspaces();
+        return;
+      }
       state.ws = data.workspace;
       adoptWorkspacePrefs();
       /* The old service computed these server-side; inside Canvas they come
@@ -889,7 +968,7 @@ export function mountBoard({ container, path, navigate, host }) {
       meta.appendChild(chip);
     }
     if (t.conversation_url) {
-      meta.appendChild(conversationLink(t, "conversation"));
+      meta.appendChild(conversationChip(t, "conversation"));
     }
     if (t.pr_url) {
       const a = document.createElement("a");
@@ -901,6 +980,17 @@ export function mountBoard({ container, path, navigate, host }) {
       a.addEventListener("click", (e) => e.stopPropagation());
       meta.appendChild(a);
     }
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "chip card-delete";
+    del.textContent = "✕ delete";
+    del.title = "Delete this request";
+    del.setAttribute("aria-label", `Delete request ${t.title || firstEntry.slice(0, 60) || t.id}`);
+    del.addEventListener("click", (e) => {
+      e.stopPropagation();
+      requestDeleteTicket(t);
+    });
+    meta.appendChild(del);
     el.appendChild(meta);
 
     if (t.status === "finished") {
@@ -1143,6 +1233,188 @@ export function mountBoard({ container, path, navigate, host }) {
     }
   }
 
+  /* -------------------------------------------------------------- cleanup */
+
+  /* A destructive action must not strand a worker that is still acting on the
+     project: the board would forget a conversation that keeps running, and its
+     edits would land nowhere. Every removal is therefore refused while an
+     affected ticket's conversation reports a non-terminal execution status —
+     and while its status cannot be established at all. A conversation that no
+     longer exists protects nothing. */
+  async function busyWorkers(tickets) {
+    const tracked = tickets.filter((t) => t.conversation_id);
+    const probes = await Promise.all(
+      tracked.map((t) => state.live.probeConversation(t.conversation_id)),
+    );
+    const busy = [];
+    tracked.forEach((ticket, index) => {
+      const probe = probes[index];
+      if (probe.missing) return;
+      if (probe.error) {
+        busy.push({ ticket, why: `its conversation could not be checked (${probe.error})` });
+      } else if (probe.status && !DONE_CONV_STATUSES.has(probe.status)) {
+        busy.push({ ticket, why: `its worker is ${probe.status}` });
+      }
+    });
+    return busy;
+  }
+
+  function refusal(busy, what) {
+    const named = busy
+      .slice(0, 3)
+      .map(({ ticket, why }) => `#${ticket.id.slice(0, 6)} — ${why}`)
+      .join("; ");
+    const more = busy.length > 3 ? ` and ${busy.length - 3} more` : "";
+    return `Refused, nothing was changed: ${what} while ${named}${more}. ` +
+      "Wait for those agents to finish, then try again.";
+  }
+
+  function ticketLabel(t) {
+    return t.title || t.entries?.[0]?.body?.slice(0, 60) || `#${t.id.slice(0, 6)}`;
+  }
+
+  function requestDeleteTicket(t) {
+    confirmAction({
+      title: "Delete this request?",
+      body: `“${ticketLabel(t)}” and its ${t.entries.length} ` +
+        `${t.entries.length === 1 ? "entry" : "entries"} will be removed from this board. ` +
+        "The agent's conversation and the project itself are not touched.",
+      confirmLabel: "Delete request",
+      run: () => deleteTicket(t.id),
+    });
+  }
+
+  async function deleteTicket(ticketId) {
+    if (!state.ws) return;
+    const wsId = state.ws.id;
+    const board = await state.store.readBoard(wsId);
+    const ticket = board.tickets.find((t) => t.id === ticketId);
+    if (!ticket) {
+      notify("That request is already gone from this board.");
+      return;
+    }
+    const busy = await busyWorkers([ticket]);
+    if (busy.length) {
+      notify(refusal(busy, "a request cannot be deleted"));
+      return;
+    }
+    await state.store.deleteTicket(wsId, ticketId);
+    if (!alive()) return;
+    clearNotice();
+    if (state.drawerTicketId === ticketId) closeDrawer();
+    await refreshBoard();
+  }
+
+  /* The completed tickets the board is showing right now: FINISHED, plus the
+     VERIFIED archive when that lane is open. */
+  function completedTickets() {
+    const done = new Set(["finished", ...(state.showVerified ? ["verified"] : [])]);
+    return state.tickets.filter((t) => done.has(t.status));
+  }
+
+  function requestClearFinished() {
+    // The cleanup controls live in the ⚙ popover, which only exists for an
+    // open board; the guard is here because a confirmation can outlive the
+    // workspace it was opened on (removed in another tab).
+    if (!state.ws) return;
+    const finished = completedTickets();
+    if (!finished.length) {
+      notify("There are no finished requests to clear.");
+      return;
+    }
+    const lanes = state.showVerified ? "Finished and Verified" : "Finished";
+    confirmAction({
+      title: "Clear finished requests?",
+      body: `${finished.length} completed ` +
+        `${finished.length === 1 ? "request" : "requests"} in the ${lanes} ` +
+        `${finished.length === 1 ? "lane" : "lanes"} will be removed from this board. ` +
+        "Pending, in-progress and needs-you requests stay.",
+      confirmLabel: "Clear finished",
+      run: clearFinished,
+    });
+  }
+
+  async function clearFinished() {
+    if (!state.ws) return;
+    const wsId = state.ws.id;
+    const board = await state.store.readBoard(wsId);
+    const done = new Set(["finished", ...(state.showVerified ? ["verified"] : [])]);
+    const affected = board.tickets.filter((t) => done.has(t.status));
+    const busy = await busyWorkers(affected);
+    if (busy.length) {
+      notify(refusal(busy, "finished requests cannot be cleared"));
+      return;
+    }
+    await state.store.clearFinished(wsId, { includeVerified: state.showVerified });
+    if (!alive()) return;
+    clearNotice();
+    await refreshBoard();
+  }
+
+  function requestResetBoard() {
+    if (!state.ws) return;
+    if (!state.tickets.length) {
+      notify("This board is already empty.");
+      return;
+    }
+    confirmAction({
+      title: "Reset this board?",
+      body: `All ${state.tickets.length} ` +
+        `${state.tickets.length === 1 ? "request" : "requests"} on “${state.ws.name}” ` +
+        "will be removed. The workspace stays registered with its settings and manager.",
+      confirmLabel: "Reset board",
+      run: resetBoard,
+    });
+  }
+
+  async function resetBoard() {
+    if (!state.ws) return;
+    const wsId = state.ws.id;
+    const board = await state.store.readBoard(wsId);
+    const busy = await busyWorkers(board.tickets);
+    if (busy.length) {
+      notify(refusal(busy, "this board cannot be reset"));
+      return;
+    }
+    await state.store.resetBoard(wsId);
+    if (!alive()) return;
+    clearNotice();
+    closeDrawer();
+    await refreshBoard();
+  }
+
+  function requestRemoveWorkspace() {
+    if (!state.ws) return;
+    confirmAction({
+      title: "Remove this workspace?",
+      body: `“${state.ws.name}” will disappear from the Kanban Manager, and its ` +
+        "manager automation will be deleted so it stops dispatching runs. Its board is " +
+        "no longer reachable from here. The project directory, its Git repository and " +
+        "the Agent Canvas workspace are left exactly as they are.",
+      confirmLabel: "Remove workspace",
+      run: removeSelectedWorkspace,
+    });
+  }
+
+  async function removeSelectedWorkspace() {
+    const ws = state.ws;
+    if (!ws) return;
+    const board = await state.store.readBoard(ws.id);
+    const busy = await busyWorkers(board.tickets);
+    if (busy.length) {
+      notify(refusal(busy, "this workspace cannot be removed"));
+      return;
+    }
+    if (ws.automation_id) await state.manager.remove(ws.automation_id);
+    await state.store.removeWorkspace(ws.id);
+    if (!alive()) return;
+    clearNotice();
+    state.automation = null;
+    await selectWorkspace("");
+    if (!alive()) return;
+    await loadWorkspaces();
+  }
+
   function toggleVerified() {
     state.showVerified = !state.showVerified;
     renderVerifiedToggle();
@@ -1197,7 +1469,7 @@ export function mountBoard({ container, path, navigate, host }) {
     const links = $("#drawer-links");
     links.innerHTML = "";
     if (t.conversation_url) {
-      links.appendChild(conversationLink(t, "open conversation"));
+      links.appendChild(conversationChip(t, "open conversation"));
     }
     if (t.pr_url) {
       const a = document.createElement("a");
@@ -1548,6 +1820,19 @@ export function mountBoard({ container, path, navigate, host }) {
 
     on($("#drawer-close"), "click", closeDrawer);
     on($("#drawer-backdrop"), "click", closeDrawer);
+    on($("#drawer-delete"), "click", () => {
+      const t = state.tickets.find((x) => x.id === state.drawerTicketId);
+      if (t) requestDeleteTicket(t);
+    });
+
+    on($("#clear-finished"), "click", requestClearFinished);
+    on($("#reset-board"), "click", requestResetBoard);
+    on($("#remove-workspace"), "click", requestRemoveWorkspace);
+
+    on($("#confirm-cancel"), "click", closeConfirm);
+    on($("#confirm-backdrop"), "click", closeConfirm);
+    on($("#confirm-accept"), "click", runConfirmed);
+    on($("#notice-close"), "click", clearNotice);
 
     on($("#manager-chat-open"), "click", openManagerChat);
     on($("#manager-chat-close"), "click", closeManagerChat);
@@ -1567,6 +1852,12 @@ export function mountBoard({ container, path, navigate, host }) {
     // Document-level so Escape works wherever focus is - removed on dispose.
     on(document, "keydown", (e) => {
       if (e.key !== "Escape") return;
+      // A pending confirmation owns Escape: dismissing it must not also close
+      // the drawer underneath it.
+      if (state.confirm) {
+        closeConfirm();
+        return;
+      }
       closeAccentMenu();
       closeSettingsMenu();
       closeManagerChat();

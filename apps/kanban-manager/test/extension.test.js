@@ -131,8 +131,23 @@ function hostWithStore({
           if (rest.startsWith("?")) return { automations: [] };
           const id = rest.split("/")[1]?.split("?")[0];
           if (method === "PATCH") {
-            if (automations[id]) Object.assign(automations[id], body);
-            return automations[id] || {};
+            if (!automations[id]) {
+              const err = new Error("404 not found");
+              err.status = 404;
+              throw err;
+            }
+            Object.assign(automations[id], body);
+            return automations[id];
+          }
+          if (method === "DELETE") {
+            if (!automations[id]) {
+              const err = new Error("404 not found");
+              err.status = 404;
+              throw err;
+            }
+            const gone = automations[id];
+            delete automations[id];
+            return gone;
           }
           if (rest.endsWith("/runs?limit=10")) return { runs: [] };
           if (!automations[id]) {
@@ -151,6 +166,10 @@ function hostWithStore({
         if (path.startsWith("/api/conversations/")) {
           const rest = path.slice("/api/conversations/".length);
           const meta = conversations[rest.split(/[?/]/)[0]];
+          /* An Error stands in for a conversation lookup that failed for a
+             reason other than "gone" — the destructive-action guard has to
+             treat that differently from a 404. */
+          if (meta instanceof Error) throw meta;
           if (!meta) {
             const err = new Error("404 not found");
             err.status = 404;
@@ -227,7 +246,7 @@ function hostWithStore({
       },
     },
   });
-  return { host, calls, disk };
+  return { host, calls, disk, conversations };
 }
 
 function makeContainer() {
@@ -1339,6 +1358,901 @@ describe("talk to the manager", () => {
     } finally {
       settings.restore();
       dispose();
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ cleanup
+
+   Everything behind the ⚙ popover: delete a request, clear the completed ones,
+   reset the board, remove the workspace. They share one contract — an explicit
+   confirmation, nothing written until it is accepted, and no write outside the
+   store directory. */
+
+const CLEANUP_HOME = "/home/tester";
+const CLEANUP_ROOT = `${CLEANUP_HOME}/.openhands/vibe-manager`;
+const CLEANUP_INDEX = `${CLEANUP_ROOT}/index.json`;
+const CLEANUP_TICKETS = `${CLEANUP_ROOT}/workspaces/w1/tickets`;
+const CLEANUP_BOARD = `${CLEANUP_ROOT}/workspaces/w1/board.json`;
+
+function cleanupTicket(id, status, extra = {}) {
+  return {
+    id,
+    status,
+    sort_order: 0,
+    created_at: 1,
+    conversation_id: null,
+    entries: [{ id: `e-${id}`, author: "user", body: `body of ${id}`, created_at: 1 }],
+    attachments: [],
+    ...extra,
+  };
+}
+
+function workspaceRecord(extra = {}) {
+  return {
+    id: "w1",
+    name: "demo",
+    path: "/git/demo",
+    max_concurrent: 2,
+    push_mode: "main",
+    automation_id: null,
+    ...extra,
+  };
+}
+
+const click = (el) => el.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+
+function pressEscape() {
+  const e = new dom.window.Event("keydown", { bubbles: true, cancelable: true });
+  Object.assign(e, { key: "Escape" });
+  dom.document.dispatchEvent(e);
+}
+
+const uploadCount = (ctx) =>
+  ctx.calls.filter((c) => c.path.startsWith("/api/file/upload")).length;
+const ticketOnDisk = (ctx, id) => ctx.disk.get(`${CLEANUP_TICKETS}/${id}/ticket.json`);
+const legacyTickets = (ctx) => ctx.disk.get(CLEANUP_BOARD)?.tickets || [];
+const confirmOpen = (container) =>
+  !container.querySelector("#confirm").hasAttribute("hidden");
+const noticeText = (container) => {
+  const notice = container.querySelector("#notice");
+  return notice.hasAttribute("hidden") ? null : container.querySelector("#notice-text").textContent;
+};
+
+/** Mount the demo board on a fresh fake store. `legacy` seeds board.json and
+    deliberately leaves tickets/ missing, which is the pre-split layout. */
+async function mountCleanup({ tickets = [], workspace = {}, legacy = null, ...options } = {}) {
+  dom.store.clear();
+  const files = { [CLEANUP_INDEX]: { workspaces: [workspaceRecord(workspace)] } };
+  if (legacy) {
+    files[CLEANUP_BOARD] = { version: 1, workspace_id: "w1", tickets: legacy };
+  } else {
+    /* The marker keeps the split layout in play even for an empty board:
+       without it the listing 404s and the store falls back to board.json. */
+    files[`${CLEANUP_TICKETS}/`] = {};
+    for (const t of tickets) files[`${CLEANUP_TICKETS}/${t.id}/ticket.json`] = t;
+  }
+  const ctx = hostWithStore({ home: CLEANUP_HOME, files, ...options });
+  const container = makeContainer();
+  const dispose = mountBoard({ container, path: "demo", navigate: () => {}, host: ctx.host });
+  await waitFor(() => !container.querySelector("#board-wrap").hasAttribute("hidden"));
+  return { ...ctx, container, dispose };
+}
+
+/** A second mount on the same store: the read a page refresh or an Agent
+    Canvas restart does, because the board is rebuilt from the filesystem. */
+async function remountCleanup(ctx, { expectBoard = true } = {}) {
+  const container = makeContainer();
+  const dispose = mountBoard({ container, path: "demo", navigate: () => {}, host: ctx.host });
+  if (expectBoard) {
+    await waitFor(() => !container.querySelector("#board-wrap").hasAttribute("hidden"));
+  }
+  return { container, dispose };
+}
+
+describe("cleanup: deleting one request", () => {
+  it("deletes a card behind a confirmation and leaves the rest alone", async () => {
+    const ctx = await mountCleanup({
+      tickets: [cleanupTicket("t1", "pending"), cleanupTicket("t2", "pending")],
+    });
+    try {
+      const { container } = ctx;
+      click(container.querySelector('.card[data-id="t1"] .card-delete'));
+
+      assert.equal(confirmOpen(container), true, "deleting asks first");
+      assert.match(container.querySelector("#confirm-title").textContent, /Delete this request/);
+      assert.match(
+        container.querySelector("#confirm-body").textContent,
+        /body of t1/,
+        "the dialog names what will go",
+      );
+      assert.equal(container.querySelector("#confirm-accept").textContent, "Delete request");
+
+      click(container.querySelector("#confirm-accept"));
+      await waitFor(() => ticketOnDisk(ctx, "t1")?.deleted === true);
+      await waitFor(() => !container.querySelector('.card[data-id="t1"]'));
+
+      // Marked, not unlinked: the file API can upload but not delete, so the
+      // ticket stays on disk with a marker every reader filters out.
+      assert.equal(ticketOnDisk(ctx, "t1").status, "pending", "the record itself is intact");
+      assert.equal(ticketOnDisk(ctx, "t2").deleted, undefined, "the other request is untouched");
+      assert.ok(container.querySelector('.card[data-id="t2"]'));
+      assert.deepEqual(
+        ctx.disk.get(CLEANUP_INDEX).workspaces.map((w) => w.id),
+        ["w1"],
+        "the workspace record is untouched",
+      );
+      assert.equal(noticeText(container), null, "nothing to report");
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("writes nothing when the confirmation is cancelled", async () => {
+    const ctx = await mountCleanup({ tickets: [cleanupTicket("t1", "pending")] });
+    try {
+      const { container } = ctx;
+      const before = uploadCount(ctx);
+
+      click(container.querySelector('.card[data-id="t1"] .card-delete'));
+      assert.equal(confirmOpen(container), true);
+      click(container.querySelector("#confirm-cancel"));
+      assert.equal(confirmOpen(container), false);
+
+      await sleep(60);
+      assert.equal(uploadCount(ctx), before, "no write at all");
+      assert.equal(ticketOnDisk(ctx, "t1").deleted, undefined);
+      assert.ok(container.querySelector('.card[data-id="t1"]'), "the card is still there");
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("writes nothing when Escape dismisses the confirmation", async () => {
+    const ctx = await mountCleanup({ tickets: [cleanupTicket("t1", "pending")] });
+    try {
+      const { container } = ctx;
+      const before = uploadCount(ctx);
+
+      click(container.querySelector('.card[data-id="t1"]'));
+      await waitFor(() => !container.querySelector("#drawer").hasAttribute("hidden"));
+      click(container.querySelector("#drawer-delete"));
+      assert.equal(confirmOpen(container), true);
+
+      pressEscape();
+      assert.equal(confirmOpen(container), false);
+      assert.equal(
+        container.querySelector("#drawer").hasAttribute("hidden"),
+        false,
+        "the confirmation owns Escape, not the drawer under it",
+      );
+
+      await sleep(60);
+      assert.equal(uploadCount(ctx), before, "no write at all");
+      assert.equal(ticketOnDisk(ctx, "t1").deleted, undefined);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("deletes from the drawer and closes it", async () => {
+    const ctx = await mountCleanup({
+      tickets: [cleanupTicket("t1", "pending"), cleanupTicket("t2", "pending")],
+    });
+    try {
+      const { container } = ctx;
+      click(container.querySelector('.card[data-id="t1"]'));
+      await waitFor(() => !container.querySelector("#drawer").hasAttribute("hidden"));
+      assert.equal(container.querySelector("#drawer-id").textContent, "#t1");
+
+      click(container.querySelector("#drawer-delete"));
+      assert.match(container.querySelector("#confirm-body").textContent, /body of t1/);
+      click(container.querySelector("#confirm-accept"));
+
+      await waitFor(() => ticketOnDisk(ctx, "t1")?.deleted === true);
+      await waitFor(() => container.querySelector("#drawer").hasAttribute("hidden"));
+      assert.equal(container.querySelector('.card[data-id="t1"]'), null);
+      assert.ok(container.querySelector('.card[data-id="t2"]'));
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("keeps a deleted request off the board when it is re-read", async () => {
+    const ctx = await mountCleanup({
+      tickets: [cleanupTicket("t1", "pending"), cleanupTicket("t2", "pending")],
+    });
+    try {
+      const { container } = ctx;
+      click(container.querySelector('.card[data-id="t1"] .card-delete'));
+      click(container.querySelector("#confirm-accept"));
+      await waitFor(() => !container.querySelector('.card[data-id="t1"]'));
+    } finally {
+      ctx.dispose();
+    }
+
+    // A fresh mount is the same read the 5s poll and a page refresh do: the
+    // board is rebuilt from the store, and a marked ticket is not on it.
+    const again = await remountCleanup(ctx);
+    try {
+      assert.equal(again.container.querySelector('.card[data-id="t1"]'), null);
+      assert.ok(again.container.querySelector('.card[data-id="t2"]'));
+    } finally {
+      again.dispose();
+    }
+  });
+});
+
+describe("cleanup: clearing finished requests", () => {
+  const mixedBoard = () => [
+    cleanupTicket("f1", "finished"),
+    cleanupTicket("v1", "verified"),
+    cleanupTicket("p1", "pending"),
+    cleanupTicket("i1", "in_progress"),
+    cleanupTicket("n1", "needs_input"),
+  ];
+  const untouched = ["p1", "i1", "n1"];
+
+  it("clears finished only while the archive lane is hidden", async () => {
+    const ctx = await mountCleanup({ tickets: mixedBoard() });
+    try {
+      const { container } = ctx;
+      click(container.querySelector("#clear-finished"));
+      assert.equal(confirmOpen(container), true, "the bulk clear asks first");
+      assert.match(
+        container.querySelector("#confirm-body").textContent,
+        /Finished lane/,
+        "the dialog says which lanes it will empty",
+      );
+
+      click(container.querySelector("#confirm-accept"));
+      await waitFor(() => ticketOnDisk(ctx, "f1")?.deleted === true);
+      await sleep(60);
+
+      assert.equal(
+        ticketOnDisk(ctx, "v1").deleted,
+        undefined,
+        "verified is archived, not finished: the hidden lane is left alone",
+      );
+      for (const id of untouched) {
+        assert.equal(ticketOnDisk(ctx, id).deleted, undefined, `${id} stays`);
+        assert.ok(container.querySelector(`.card[data-id="${id}"]`), `${id} is still on the board`);
+      }
+      assert.equal(container.querySelector('.card[data-id="f1"]'), null);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("clears finished and verified while the archive lane is shown", async () => {
+    const ctx = await mountCleanup({
+      tickets: mixedBoard(),
+      workspace: { show_verified: true },
+    });
+    try {
+      const { container } = ctx;
+      click(container.querySelector("#clear-finished"));
+      assert.match(
+        container.querySelector("#confirm-body").textContent,
+        /Finished and Verified/,
+      );
+
+      click(container.querySelector("#confirm-accept"));
+      await waitFor(
+        () => ticketOnDisk(ctx, "f1")?.deleted === true
+          && ticketOnDisk(ctx, "v1")?.deleted === true,
+      );
+      for (const id of untouched) {
+        assert.equal(ticketOnDisk(ctx, id).deleted, undefined, `${id} stays`);
+      }
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("keeps the cleared requests off the board after a reload", async () => {
+    const ctx = await mountCleanup({ tickets: mixedBoard() });
+    try {
+      const { container } = ctx;
+      click(container.querySelector("#clear-finished"));
+      click(container.querySelector("#confirm-accept"));
+      await waitFor(() => !container.querySelector('.card[data-id="f1"]'));
+    } finally {
+      ctx.dispose();
+    }
+
+    const again = await remountCleanup(ctx);
+    try {
+      assert.equal(again.container.querySelector('.card[data-id="f1"]'), null);
+      assert.equal(
+        again.container.querySelector('.col[data-status="verified"]').hidden,
+        true,
+        "the archive lane stays hidden, so verified work stays out of sight",
+      );
+      for (const id of untouched) {
+        assert.ok(again.container.querySelector(`.card[data-id="${id}"]`), `${id} came back`);
+      }
+    } finally {
+      again.dispose();
+    }
+  });
+
+  it("writes nothing when the confirmation is cancelled", async () => {
+    const ctx = await mountCleanup({ tickets: mixedBoard() });
+    try {
+      const { container } = ctx;
+      const before = uploadCount(ctx);
+      click(container.querySelector("#clear-finished"));
+      click(container.querySelector("#confirm-cancel"));
+      await sleep(60);
+      assert.equal(uploadCount(ctx), before);
+      assert.equal(ticketOnDisk(ctx, "f1").deleted, undefined);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("says so instead of opening a dialog when nothing is finished", async () => {
+    const ctx = await mountCleanup({ tickets: [cleanupTicket("p1", "pending")] });
+    try {
+      const { container } = ctx;
+      click(container.querySelector("#clear-finished"));
+      assert.equal(confirmOpen(container), false, "no dialog to confirm");
+      assert.match(noticeText(container), /no finished requests/);
+    } finally {
+      ctx.dispose();
+    }
+  });
+});
+
+describe("cleanup: resetting the board", () => {
+  const config = {
+    max_concurrent: 4,
+    push_mode: "branch",
+    accent: "teal",
+    theme: "light",
+    llm_profile: "opus",
+    max_budget: 25,
+    automation_id: "auto-1",
+  };
+
+  it("empties every lane and keeps the workspace and its manager", async () => {
+    const ctx = await mountCleanup({
+      tickets: [
+        cleanupTicket("p1", "pending"),
+        cleanupTicket("i1", "in_progress"),
+        cleanupTicket("f1", "finished"),
+      ],
+      workspace: config,
+      automations: { "auto-1": { id: "auto-1", enabled: true } },
+    });
+    try {
+      const { container, calls } = ctx;
+      click(container.querySelector("#reset-board"));
+      assert.equal(confirmOpen(container), true, "the reset asks first");
+      assert.match(container.querySelector("#confirm-body").textContent, /3 requests/);
+      assert.match(container.querySelector("#confirm-body").textContent, /stays registered/);
+
+      click(container.querySelector("#confirm-accept"));
+      await waitFor(() => container.querySelectorAll(".card").length === 0);
+
+      for (const id of ["p1", "i1", "f1"]) {
+        assert.equal(ticketOnDisk(ctx, id).deleted, true, `${id} is gone`);
+      }
+      assert.equal(
+        container.querySelector("#board-wrap").hasAttribute("hidden"),
+        false,
+        "the board is still open",
+      );
+      assert.equal(
+        container.querySelector("#workspace-select").value,
+        "/git/demo",
+        "the workspace is still selected",
+      );
+      assert.deepEqual(
+        ctx.disk.get(CLEANUP_INDEX).workspaces[0],
+        workspaceRecord(config),
+        "the workspace record is unchanged",
+      );
+      assert.equal(
+        calls.some((c) => c.method === "DELETE" && c.path.startsWith("/api/automation/v1")),
+        false,
+        "the manager automation is not part of a reset",
+      );
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("stays empty after a reload", async () => {
+    const ctx = await mountCleanup({
+      tickets: [cleanupTicket("p1", "pending"), cleanupTicket("f1", "finished")],
+    });
+    try {
+      const { container } = ctx;
+      click(container.querySelector("#reset-board"));
+      click(container.querySelector("#confirm-accept"));
+      await waitFor(() => container.querySelectorAll(".card").length === 0);
+    } finally {
+      ctx.dispose();
+    }
+
+    const again = await remountCleanup(ctx);
+    try {
+      assert.equal(again.container.querySelectorAll(".card").length, 0);
+      assert.equal(
+        again.container.querySelector("#workspace-select").value,
+        "/git/demo",
+        "the workspace is still registered after the reload",
+      );
+    } finally {
+      again.dispose();
+    }
+  });
+
+  it("writes nothing when the confirmation is cancelled", async () => {
+    const ctx = await mountCleanup({ tickets: [cleanupTicket("p1", "pending")] });
+    try {
+      const { container } = ctx;
+      const before = uploadCount(ctx);
+      click(container.querySelector("#reset-board"));
+      click(container.querySelector("#confirm-cancel"));
+      await sleep(60);
+      assert.equal(uploadCount(ctx), before);
+      assert.equal(ticketOnDisk(ctx, "p1").deleted, undefined);
+      assert.ok(container.querySelector('.card[data-id="p1"]'));
+    } finally {
+      ctx.dispose();
+    }
+  });
+});
+
+describe("cleanup: removing a workspace", () => {
+  const automationCalls = (calls, method) => calls.filter(
+    (c) => c.method === method && c.path.startsWith("/api/automation/v1"),
+  );
+
+  it("removes it from the selector and deletes its automation", async () => {
+    const automations = { "auto-1": { id: "auto-1", enabled: true } };
+    const ctx = await mountCleanup({
+      tickets: [cleanupTicket("t1", "pending")],
+      workspace: { automation_id: "auto-1" },
+      automations,
+    });
+    try {
+      const { container, calls } = ctx;
+      click(container.querySelector("#remove-workspace"));
+      assert.equal(confirmOpen(container), true, "removing a workspace asks first");
+      const body = container.querySelector("#confirm-body").textContent;
+      assert.match(body, /demo/);
+      assert.match(body, /Git repository/, "the dialog promises the project is untouched");
+
+      click(container.querySelector("#confirm-accept"));
+      await waitFor(() => (ctx.disk.get(CLEANUP_INDEX).workspaces || []).length === 0);
+
+      const patch = calls.find(
+        (c) => c.method === "PATCH" && c.path === "/api/automation/v1/auto-1",
+      );
+      assert.deepEqual(patch.body, { enabled: false }, "disabled before it is deleted");
+      assert.ok(
+        calls.some((c) => c.method === "DELETE" && c.path === "/api/automation/v1/auto-1"),
+        "the automation is deleted, not just stopped",
+      );
+      assert.equal(automations["auto-1"], undefined, "gone from the automation backend");
+
+      await waitFor(() => !container.querySelector("#empty-state").hasAttribute("hidden"));
+      assert.equal(container.querySelector("#board-wrap").hasAttribute("hidden"), true);
+      assert.equal(
+        [...container.querySelectorAll("#workspace-select option")]
+          .some((o) => o.value === "/git/demo"),
+        false,
+        "no longer in the workspace selector",
+      );
+
+      // Nothing outside the store directory or the automation API was written,
+      // and the ticket files stay where they are: no endpoint could remove them.
+      const outsideStore = calls.filter((c) => {
+        const target = filePath(c.path);
+        return c.method !== "GET" && c.path.startsWith("/api/file/")
+          && target && !target.startsWith(CLEANUP_ROOT);
+      });
+      assert.deepEqual(outsideStore, [], "no write outside the store directory");
+      assert.equal(
+        calls.some((c) => c.path.includes("/git/demo")),
+        false,
+        "the project directory is not ours to touch",
+      );
+      assert.equal(ticketOnDisk(ctx, "t1").deleted, undefined, "board data is left on disk");
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("removes a workspace whose automation is already gone", async () => {
+    const ctx = await mountCleanup({
+      workspace: { automation_id: "auto-gone" },
+      automations: {},
+    });
+    try {
+      const { container, calls } = ctx;
+      click(container.querySelector("#remove-workspace"));
+      click(container.querySelector("#confirm-accept"));
+
+      await waitFor(() => (ctx.disk.get(CLEANUP_INDEX).workspaces || []).length === 0);
+      assert.equal(noticeText(container), null, "a missing automation is not an error");
+      assert.deepEqual(
+        automationCalls(calls, "DELETE"),
+        [],
+        "the 404 on the disable step is the end of it",
+      );
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("removes a workspace that never had a manager", async () => {
+    const ctx = await mountCleanup({ workspace: {} });
+    try {
+      const { container, calls } = ctx;
+      click(container.querySelector("#remove-workspace"));
+      click(container.querySelector("#confirm-accept"));
+
+      await waitFor(() => (ctx.disk.get(CLEANUP_INDEX).workspaces || []).length === 0);
+      assert.deepEqual(automationCalls(calls, "PATCH"), [], "nothing to disable");
+      assert.deepEqual(automationCalls(calls, "DELETE"), [], "nothing to delete");
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("writes nothing when the confirmation is cancelled", async () => {
+    const automations = { "auto-1": { id: "auto-1", enabled: true } };
+    const ctx = await mountCleanup({
+      workspace: { automation_id: "auto-1" },
+      automations,
+    });
+    try {
+      const { container, calls } = ctx;
+      click(container.querySelector("#remove-workspace"));
+      click(container.querySelector("#confirm-cancel"));
+      await sleep(60);
+      assert.equal(automations["auto-1"].enabled, true, "the manager keeps running");
+      assert.deepEqual(automationCalls(calls, "DELETE"), []);
+      assert.equal(
+        (ctx.disk.get(CLEANUP_INDEX).workspaces || []).length,
+        1,
+        "the workspace is still registered",
+      );
+      assert.equal(container.querySelector("#board-wrap").hasAttribute("hidden"), false);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("closes the board when the workspace disappears from another tab", async () => {
+    const ctx = await mountCleanup({ tickets: [cleanupTicket("t1", "pending")] });
+    try {
+      const { container } = ctx;
+      // Another tab removes it, so the record this tab is looking at is gone.
+      ctx.disk.set(CLEANUP_INDEX, { version: 1, workspaces: [] });
+
+      // The next board poll re-reads the index and finds no workspace behind
+      // the tickets it just listed.
+      await waitFor(
+        () => !container.querySelector("#empty-state").hasAttribute("hidden"),
+        8000,
+      );
+      assert.equal(container.querySelector("#board-wrap").hasAttribute("hidden"), true);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("reports a removal that could not finish instead of pretending it did", async () => {
+    const ctx = await mountCleanup({ workspace: {} });
+    try {
+      const { container } = ctx;
+      click(container.querySelector("#remove-workspace"));
+      // Another tab removed it while the dialog was open.
+      ctx.disk.set(CLEANUP_INDEX, { version: 1, workspaces: [] });
+      click(container.querySelector("#confirm-accept"));
+
+      await waitFor(() => noticeText(container));
+      assert.match(noticeText(container), /The cleanup did not finish: workspace not found/);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("stays removed after a reload", async () => {
+    const ctx = await mountCleanup({ workspace: {} });
+    try {
+      const { container } = ctx;
+      click(container.querySelector("#remove-workspace"));
+      click(container.querySelector("#confirm-accept"));
+      await waitFor(() => (ctx.disk.get(CLEANUP_INDEX).workspaces || []).length === 0);
+    } finally {
+      ctx.dispose();
+    }
+
+    const again = await remountCleanup(ctx, { expectBoard: false });
+    try {
+      await waitFor(() => !again.container.querySelector("#empty-state").hasAttribute("hidden"));
+      assert.equal(
+        again.container.querySelector("#board-wrap").hasAttribute("hidden"),
+        true,
+        "the board cannot be opened any more",
+      );
+      assert.equal(
+        again.container.querySelectorAll("#workspace-select option").length,
+        1,
+        "only the placeholder is left",
+      );
+    } finally {
+      again.dispose();
+    }
+  });
+});
+
+describe("cleanup: the legacy board.json layout", () => {
+  /* A workspace that has never been migrated keeps all its tickets in one
+     document, so the same cleanup outcomes have to be reachable there. */
+  const legacy = () => [
+    cleanupTicket("t1", "pending"),
+    cleanupTicket("t2", "finished"),
+    cleanupTicket("t3", "pending"),
+  ];
+
+  it("reads the board out of board.json", async () => {
+    const ctx = await mountCleanup({ legacy: legacy() });
+    try {
+      assert.equal(ctx.container.querySelectorAll(".card").length, 3);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("deletes one ticket by dropping it from the document", async () => {
+    const ctx = await mountCleanup({ legacy: legacy() });
+    try {
+      const { container } = ctx;
+      click(container.querySelector('.card[data-id="t1"] .card-delete'));
+      click(container.querySelector("#confirm-accept"));
+
+      await waitFor(() => !legacyTickets(ctx).some((t) => t.id === "t1"));
+      assert.deepEqual(legacyTickets(ctx).map((t) => t.id), ["t2", "t3"]);
+      await waitFor(() => !container.querySelector('.card[data-id="t1"]'));
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("clears finished tickets from the document", async () => {
+    const ctx = await mountCleanup({ legacy: legacy() });
+    try {
+      const { container } = ctx;
+      click(container.querySelector("#clear-finished"));
+      click(container.querySelector("#confirm-accept"));
+
+      await waitFor(() => !legacyTickets(ctx).some((t) => t.id === "t2"));
+      assert.deepEqual(legacyTickets(ctx).map((t) => t.id), ["t1", "t3"]);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("resets the document while keeping the workspace", async () => {
+    const ctx = await mountCleanup({ legacy: legacy() });
+    try {
+      const { container } = ctx;
+      click(container.querySelector("#reset-board"));
+      click(container.querySelector("#confirm-accept"));
+
+      await waitFor(() => legacyTickets(ctx).length === 0);
+      assert.equal(container.querySelectorAll(".card").length, 0);
+      assert.deepEqual(
+        ctx.disk.get(CLEANUP_INDEX).workspaces.map((w) => w.id),
+        ["w1"],
+        "the workspace is still registered",
+      );
+    } finally {
+      ctx.dispose();
+    }
+  });
+});
+
+describe("deleted conversations", () => {
+  const conversation = (status, summary) => ({
+    execution_status: status,
+    agent: { llm: { model: "anthropic/claude-fable-5" } },
+    events: [{
+      tool_call: { name: "terminal", arguments: JSON.stringify({ summary }) },
+      timestamp: "2026-08-29T19:37:00Z",
+    }],
+  });
+
+  it("says the conversation is gone instead of linking to a 404", async () => {
+    const ctx = await mountCleanup({
+      tickets: [
+        cleanupTicket("t-gone", "in_progress", { conversation_id: "c-gone" }),
+        cleanupTicket("t-live", "in_progress", { conversation_id: "c-live" }),
+      ],
+      // c-gone is absent, which the fake answers with 404 — exactly what a
+      // conversation deleted from Canvas looks like from the board.
+      conversations: { "c-live": conversation("running", "Editing the beat counter") },
+    });
+    try {
+      const { container } = ctx;
+      const card = (id) => container.querySelector(`.card[data-id="${id}"]`);
+
+      // The 404 lands in the background during the first render, so it reaches
+      // the DOM on the next board poll.
+      await waitFor(() => card("t-gone")?.querySelector(".chip.convo.missing"), 8000);
+
+      const gone = card("t-gone").querySelector(".chip.convo.missing");
+      assert.equal(gone.textContent, "conversation deleted");
+      assert.equal(gone.tagName, "SPAN", "nothing to click through to");
+      assert.equal(card("t-gone").querySelector("a.chip.convo"), null);
+      assert.ok(card("t-live").querySelector("a.chip.convo"), "a live one is still a link");
+
+      // The drawer says the same thing.
+      click(card("t-gone"));
+      await waitFor(() => !container.querySelector("#drawer").hasAttribute("hidden"));
+      assert.equal(
+        container.querySelector("#drawer-links .chip.convo.missing").textContent,
+        "conversation deleted",
+      );
+      assert.equal(container.querySelector("#drawer-links a.chip.convo"), null);
+
+      // And it does not stop the ticket from being deleted.
+      click(container.querySelector("#drawer-delete"));
+      click(container.querySelector("#confirm-accept"));
+      await waitFor(() => ticketOnDisk(ctx, "t-gone")?.deleted === true);
+      assert.equal(noticeText(container), null, "no refusal: the worker is gone");
+    } finally {
+      ctx.dispose();
+    }
+  });
+});
+
+describe("cleanup: running workers are protected", () => {
+  const running = { execution_status: "running", events: [] };
+  const finishedConversation = { execution_status: "finished", events: [] };
+
+  it("refuses to delete a request whose worker is still running", async () => {
+    const ctx = await mountCleanup({
+      tickets: [cleanupTicket("t1", "in_progress", { conversation_id: "c-run" })],
+      conversations: { "c-run": running },
+    });
+    try {
+      const { container } = ctx;
+      const before = uploadCount(ctx);
+      click(container.querySelector('.card[data-id="t1"] .card-delete'));
+      click(container.querySelector("#confirm-accept"));
+
+      await waitFor(() => noticeText(container));
+      assert.match(noticeText(container), /Refused, nothing was changed/);
+      assert.match(noticeText(container), /worker is running/);
+      await sleep(60);
+      assert.equal(uploadCount(ctx), before, "nothing was written");
+      assert.equal(ticketOnDisk(ctx, "t1").deleted, undefined);
+      assert.ok(container.querySelector('.card[data-id="t1"]'));
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("refuses the bulk clear while a finished worker is still running", async () => {
+    const ctx = await mountCleanup({
+      tickets: [
+        cleanupTicket("f1", "finished", { conversation_id: "c-run" }),
+        cleanupTicket("p1", "pending"),
+      ],
+      conversations: { "c-run": running },
+    });
+    try {
+      const { container } = ctx;
+      click(container.querySelector("#clear-finished"));
+      click(container.querySelector("#confirm-accept"));
+
+      await waitFor(() => noticeText(container));
+      assert.match(noticeText(container), /finished requests cannot be cleared/);
+      await sleep(60);
+      assert.equal(ticketOnDisk(ctx, "f1").deleted, undefined);
+      assert.ok(container.querySelector('.card[data-id="p1"]'));
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("refuses the reset while any worker on the board is running", async () => {
+    const ctx = await mountCleanup({
+      tickets: [
+        cleanupTicket("p1", "pending"),
+        cleanupTicket("t1", "in_progress", { conversation_id: "c-run" }),
+      ],
+      conversations: { "c-run": running },
+    });
+    try {
+      const { container } = ctx;
+      click(container.querySelector("#reset-board"));
+      click(container.querySelector("#confirm-accept"));
+
+      await waitFor(() => noticeText(container));
+      assert.match(noticeText(container), /this board cannot be reset/);
+      await sleep(60);
+      assert.equal(ticketOnDisk(ctx, "p1").deleted, undefined);
+      assert.equal(ticketOnDisk(ctx, "t1").deleted, undefined);
+      assert.equal(container.querySelectorAll(".card").length, 2);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("refuses to remove the workspace while a worker is running", async () => {
+    const automations = { "auto-1": { id: "auto-1", enabled: true } };
+    const ctx = await mountCleanup({
+      tickets: [cleanupTicket("t1", "in_progress", { conversation_id: "c-run" })],
+      workspace: { automation_id: "auto-1" },
+      automations,
+      conversations: { "c-run": running },
+    });
+    try {
+      const { container, calls } = ctx;
+      click(container.querySelector("#remove-workspace"));
+      click(container.querySelector("#confirm-accept"));
+
+      await waitFor(() => noticeText(container));
+      assert.match(noticeText(container), /this workspace cannot be removed/);
+      await sleep(60);
+      assert.equal(automations["auto-1"].enabled, true, "the manager is untouched");
+      assert.equal(
+        calls.some((c) => c.method === "DELETE" && c.path.startsWith("/api/automation/v1")),
+        false,
+      );
+      assert.equal((ctx.disk.get(CLEANUP_INDEX).workspaces || []).length, 1);
+      assert.equal(container.querySelector("#board-wrap").hasAttribute("hidden"), false);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("refuses when a worker's status cannot be established at all", async () => {
+    // A lookup that fails for any reason other than "gone" cannot prove the
+    // worker is idle, so it is treated as busy rather than guessed at.
+    const boom = new Error("500 boom");
+    boom.status = 500;
+    const ctx = await mountCleanup({
+      tickets: [cleanupTicket("t1", "in_progress", { conversation_id: "c-boom" })],
+      conversations: { "c-boom": boom },
+    });
+    try {
+      const { container } = ctx;
+      click(container.querySelector('.card[data-id="t1"] .card-delete'));
+      click(container.querySelector("#confirm-accept"));
+
+      await waitFor(() => noticeText(container));
+      assert.match(noticeText(container), /could not be checked \(500 boom\)/);
+      await sleep(60);
+      assert.equal(ticketOnDisk(ctx, "t1").deleted, undefined);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("lets a ticket through once its worker has finished", async () => {
+    const ctx = await mountCleanup({
+      tickets: [cleanupTicket("t1", "in_progress", { conversation_id: "c-done" })],
+      conversations: { "c-done": finishedConversation },
+    });
+    try {
+      const { container } = ctx;
+      click(container.querySelector('.card[data-id="t1"] .card-delete'));
+      click(container.querySelector("#confirm-accept"));
+      await waitFor(() => ticketOnDisk(ctx, "t1")?.deleted === true);
+      assert.equal(noticeText(container), null);
+    } finally {
+      ctx.dispose();
     }
   });
 });

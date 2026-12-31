@@ -78,6 +78,83 @@ test("the automation name matches the one app.py bootstraps", () => {
   );
 });
 
+/* ------------------------------------------------------- removing a manager
+
+   Removing a Kanban workspace deletes its manager automation. The two steps
+   and their 404 tolerance are the whole contract: disable first so a run
+   already queued cannot dispatch while the delete lands, and treat "already
+   gone" as the state we are trying to reach rather than as a failure. */
+
+function automationHost(handler) {
+  const calls = [];
+  return {
+    calls,
+    host: {
+      backend: { id: "test-backend" },
+      agentServer: {
+        async request({ method = "GET", path, body } = {}) {
+          calls.push({ method, path, body });
+          return handler({ method, path, body, calls });
+        },
+      },
+    },
+  };
+}
+
+function statusError(status, message) {
+  const err = new Error(message || `${status} error`);
+  err.status = status;
+  return err;
+}
+
+test("removing a manager disables it before deleting it", async () => {
+  const { host, calls } = automationHost(({ method }) =>
+    (method === "DELETE" ? undefined : { id: "auto-1", enabled: false }));
+  const manager = new Manager(host, null);
+
+  assert.equal(await manager.remove("auto-1"), true);
+  assert.deepEqual(calls, [
+    { method: "PATCH", path: "/api/automation/v1/auto-1", body: { enabled: false } },
+    { method: "DELETE", path: "/api/automation/v1/auto-1", body: undefined },
+  ]);
+});
+
+test("a delete that answers 204 with no body is still a removal", async () => {
+  const { host } = automationHost(({ method }) =>
+    (method === "DELETE" ? undefined : { id: "auto-1", enabled: false }));
+  assert.equal(await new Manager(host, null).remove("auto-1"), true);
+});
+
+test("an automation that is already gone is not an error", async () => {
+  // Both steps 404: the automation was deleted from Canvas's own UI.
+  const { host, calls } = automationHost(() => { throw statusError(404, "404 not found"); });
+  assert.equal(await new Manager(host, null).remove("auto-gone"), true);
+  assert.equal(calls.length, 1, "the disable step's 404 ends it: there is nothing left to delete");
+});
+
+test("a delete that 404s after a successful disable is not an error", async () => {
+  const { host, calls } = automationHost(({ method }) => {
+    if (method === "DELETE") throw statusError(404, "404 not found");
+    return { id: "auto-1", enabled: false };
+  });
+  assert.equal(await new Manager(host, null).remove("auto-1"), true);
+  assert.deepEqual(calls.map((c) => c.method), ["PATCH", "DELETE"]);
+});
+
+test("a real failure while removing a manager is reported", async () => {
+  const { host } = automationHost(({ method }) => {
+    if (method === "DELETE") throw statusError(500, "500 server error");
+    return { id: "auto-1", enabled: false };
+  });
+  await assert.rejects(() => new Manager(host, null).remove("auto-1"), /500 server error/);
+});
+
+test("a workspace with no automation needs no call at all", async () => {
+  const { host, calls } = automationHost(() => ({}));
+  assert.equal(await new Manager(host, null).remove(null), false);
+  assert.deepEqual(calls, []);
+});
+
 /* --------------------------------------------------------------- live calls */
 
 function hostAndCreds(base = INGRESS) {
