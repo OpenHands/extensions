@@ -50,10 +50,32 @@ into a command that mentions it and masks in the output.
 
 The `/issue-to-pr:setup` conversation substitutes the constants at the top of
 `scripts/main.py` and uploads the result. The catalog entry
-(`automations/catalog/github-issue-to-pr/`) ships the same script unmodified as
-a **bundle** and renders a `config.json` beside it from the setup form, which the
-script loads over those constants. Both paths produce the same automation: a
-tarball the automation service runs on a cron, not a prompt handed to an agent.
+(`automations/catalog/github-issue-to-pr/`) ships `scripts/worker.py` alongside
+`scripts/main.py` as a **bundle** and renders a `config.json` beside it from
+the setup form.
+
+### Revision triggers in the catalog bundle (`worker.py`)
+
+When an open pull request already exists on `{branch_prefix}-{number}` for an
+open issue, the catalog `worker.py` scanner dispatches a revision turn on that
+existing pull request and branch (deduplicated per `{issue_number}:{head_sha}`
+so repeated scans never start a second revision for the same head, and a moved
+head requires a fresh trusted verdict) when either:
+
+- The PR's exact current head (`commit_id == head.sha`) has a non-dismissed,
+  submitted native GitHub review (`COMMENTED`, `APPROVED`, or
+  `CHANGES_REQUESTED`) authored by the configured trusted reviewer account
+  (`trigger_reviewer`, default `all-hands-bot`) whose latest canonical trailing
+  verdict line (ignoring any `LLM profile: ... · Model: ...` provenance footer)
+  is `🔄 CHANGES REQUESTED`. Dismissed/pending reviews, reviews from other
+  accounts, reviews on earlier heads, and non-negative canonical verdicts
+  (`✅ APPROVED`, `🛑 MAINTAINER DECISION REQUIRED`, or `⏸ INCONCLUSIVE`) do
+  not trigger a revision.
+- Or the exact current head carries a failing (`failure` or `error`)
+  `software-factory/review` commit status.
+
+Reading PR reviews uses the developer automation's existing GitHub token and
+identity with no new secrets or token scopes.
 
 ## Prerequisites
 

@@ -18,6 +18,45 @@ entry. Its deterministic `worker.py` scanner delegates each eligible issue to a
 stable conversation using the selected agent profile. The manual upload flow
 below remains for existing deployments and is deprecated for new installations.
 
+### Revision trigger and trust boundary (`worker.py`)
+
+For every open pull request whose head branch matches `{branch_prefix}-{number}`
+and whose linked issue is still open, `worker.py` dispatches a revision turn on
+the existing pull request and branch (never opening a second pull request) when
+either of these exact-head conditions holds:
+
+1. **Trusted native review verdict:** The pull request's exact current head
+   (`commit_id == head.sha`) has a non-dismissed, submitted native GitHub review
+   (`COMMENTED`, `APPROVED`, or `CHANGES_REQUESTED`) authored by the configured
+   trusted reviewer account (`trigger_reviewer`, default `all-hands-bot`) whose
+   latest canonical trailing verdict line - after stripping any
+   `LLM profile: ... · Model: ...` provenance footer - is
+   `🔄 CHANGES REQUESTED`. This includes reviews published with native state
+   `COMMENTED`, because the shipped `github-pr-reviewer` never uses
+   `REQUEST_CHANGES`. Dismissed or pending reviews, reviews from any other
+   account, reviews of earlier heads, and non-negative canonical verdicts
+   (`✅ APPROVED`, `🛑 MAINTAINER DECISION REQUIRED`, or `⏸ INCONCLUSIVE`) do
+   not dispatch a revision. A newer canonical verdict from the trusted reviewer
+   on the same head supersedes an earlier negative verdict.
+2. **Legacy commit status:** The exact current head carries a
+   `software-factory/review` commit status with state `failure` or `error`
+   (kept for manual or third-party status producers).
+
+Delivery deduplication keys each revision by `{issue_number}:{head_sha}` on the
+issue's stable subject (`{repository_id}:issue:{issue_number}`), so repeated
+scans do not start a second revision for the same head and verdict, and a moved
+head waits for a fresh trusted verdict before another revision is dispatched.
+
+**Authorization, identity, scope, and secrets:** A verdict phrase alone is not
+authorization - only reviews authored by `trigger_reviewer` (or a failing
+`software-factory/review` status) on the exact PR head can trigger a revision.
+The scanner and delegated agent execute under the developer automation's
+existing GitHub identity and existing token (`github_token_secret`, default
+`GITHUB_PERSONAL_ACCESS_TOKEN`, or the connected GitHub account fallback on
+OpenHands Cloud and Enterprise), mutate only the existing PR branch, comments,
+and labels in the configured repositories, and require no new secrets or token
+scopes beyond reading pull request reviews with that existing token.
+
 Create a cron automation that watches one or more GitHub repositories for issues
 with a trigger label, starts an OpenHands conversation once per label event with
 the repository's default branch already checked out, and opens a pull request
