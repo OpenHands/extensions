@@ -1056,6 +1056,13 @@
         "harbor",
         "swe-smith"
       ]
+    },
+    {
+      "name": "leadsets-decision-makers",
+      "source": "./skills/leadsets-decision-makers",
+      "description": "Turns one company domain into a ranked list of the people most likely to buy what you sell, using Leadsets B2B data. Use when someone asks who to talk to at a company or wants the decision-makers at an account.",
+      "category": "integrations",
+      "keywords": ["leadsets", "b2b", "prospecting", "decision-makers", "enrichment", "sales"]
     }
   ]
 }
