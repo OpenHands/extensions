@@ -1,0 +1,35 @@
+{
+  "id": "msg91",
+  "name": "MSG91",
+  "description": "MSG91 is a cloud communication platform that helps businesses improve customer engagement, streamline communication workflows, and increase operational efficiency through reliable, multi-channel communication solutions.",
+  "appUrl": "https://msg91.com/",
+  "docsUrl": "https://docs.msg91.com",
+  "notes": "OAuth (protected-resource metadata published); initialize and tools/list work without sign-in",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.msg91.com/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://mcp.msg91.com/oauth/6acf2d8c00875edfe408c69d/authorize",
+          "tokenUrl": "https://mcp.msg91.com/oauth/6acf2d8c00875edfe408c69d/token",
+          "registrationUrl": "https://mcp.msg91.com/oauth/6acf2d8c00875edfe408c69d/register",
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://mcp.msg91.com/mcp"
+          },
+          "additionalTokenParams": {
+            "resource": "https://mcp.msg91.com/mcp"
+          }
+        }
+      }
+    }
+  ],
+  "logoUrl": "https://stuff.thingsofbrand.com/msg91.com/images/imge_msg91.svg"
+}
