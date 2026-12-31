@@ -1,0 +1,47 @@
+{
+  "id": "penfield",
+  "name": "Penfield",
+  "description": "Search saved project decisions and open their source records across AI assistant sessions.",
+  "categories": [
+    "Knowledge base",
+    "Developer Tools"
+  ],
+  "appUrl": "https://penfield.app",
+  "docsUrl": "https://docs.penfield.app/mcp/mcp-integration/#connecting",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://auth.penfield.app/oauth/authorize",
+          "tokenUrl": "https://auth.penfield.app/oauth/token",
+          "registrationUrl": "https://auth.penfield.app/oauth/register",
+          "scopes": [
+            "read",
+            "write",
+            "offline_access"
+          ],
+          "pkce": true,
+          "clientAuthentication": "none"
+        }
+      },
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.penfield.app/"
+      }
+    }
+  ],
+  "logoUrl": "https://avatars.githubusercontent.com/u/257361635?v=4",
+  "iconBg": "#1A1A2E",
+  "keywords": [
+    "memory",
+    "knowledge graph",
+    "semantic search",
+    "project decisions",
+    "session context",
+    "persistent memory"
+  ],
+  "installHint": "Connect via OAuth. The MCP server uses Streamable HTTP at mcp.penfield.app with browser-based OAuth 2.1 sign-in. No API keys or manual configuration needed."
+}
