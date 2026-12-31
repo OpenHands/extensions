@@ -8,10 +8,15 @@ from functools import cached_property
 from urllib.error import HTTPError
 from urllib.parse import quote
 
-import main as workflow
 import agent_conversation
+import main as workflow
 from agent_conversation import AgentConversationDispatcher
-from github_client import GitHubRepository, run_repositories
+from github_client import (
+    GitHubRepository,
+    run_repositories,
+    safe_error_cause,
+    safe_error_summary,
+)
 from maintainer_handoff import (
     HandoffConfigurationError,
     parse_maintainers,
@@ -38,6 +43,27 @@ AWAITING_APPROVAL_CONCLUSION = "action_required"
 AWAITING_APPROVAL_NOTE = " (awaiting maintainer approval)"
 # The gate is deterministic; this disclosure is what tells a reader no model ran.
 WORKFLOW_DISCLOSURE = "no AI was used to generate this comment"
+
+
+def _review_failure(repository, number, exc, token):
+    return {
+        "repository": repository,
+        "number": number,
+        "error_type": type(exc).__name__,
+        "error": safe_error_summary(exc, token),
+        "exception": safe_error_cause(exc, token),
+    }
+
+
+def _raise_review_failures(failures):
+    details = "; ".join(
+        f"#{failure['number']} ({failure['repository']}, "
+        f"{failure['error_type']}: {failure['error']})"
+        for failure in failures
+    )
+    raise RuntimeError("Reviewer scan failed for PRs: " + details) from failures[0][
+        "exception"
+    ]
 
 
 class ReviewIntake:
@@ -99,10 +125,21 @@ class ReviewIntake:
             try:
                 result = record["start"]()
             except Exception as exc:  # noqa: BLE001 - one PR must not block the scan
-                failures.append(record["number"])
+                failure = _review_failure(
+                    record["repository"],
+                    record["number"],
+                    exc,
+                    record.get("token"),
+                )
+                failures.append(failure)
                 print(
-                    f"Failed to submit {record['repository']} PR "
-                    f"#{record['number']}: {type(exc).__name__}: {exc}",
+                    json.dumps(
+                        {
+                            key: value
+                            for key, value in failure.items()
+                            if key != "exception"
+                        }
+                    ),
                     file=sys.stderr,
                     flush=True,
                 )
@@ -111,11 +148,7 @@ class ReviewIntake:
             if result["disposition"] in ("created", "retried"):
                 self._started += 1
         if failures:
-            raise RuntimeError(
-                "Reviewer scan failed for PRs: "
-                + ", ".join(f"#{number}" for number in failures)
-            )
-
+            _raise_review_failures(failures)
 
 
 class ScanCursor:
@@ -137,9 +170,10 @@ class ScanCursor:
     not worth aborting reviews over, so the in-memory position is used instead.
     """
 
-    def __init__(self, repository):
+    def __init__(self, repository, token):
         self._key = f"review-scan:{workflow._repo_slug(repository)}"
         self._memory = 0
+        self._token = token
 
     def position(self, total):
         """The stored cursor, reduced to a valid offset into `total` items."""
@@ -153,7 +187,10 @@ class ScanCursor:
         try:
             workflow._kv_set(self._key, {"cursor": cursor})
         except Exception as exc:  # noqa: BLE001 - a cursor is not worth failing a scan
-            print(f"  Warning: scan cursor write failed ({exc})")
+            print(
+                "  Warning: scan cursor write failed "
+                f"({safe_error_summary(exc, self._token)})"
+            )
 
     def _read(self):
         if not workflow._kv_available():
@@ -161,7 +198,10 @@ class ScanCursor:
         try:
             data = workflow._kv_get(self._key) or {}
         except Exception as exc:  # noqa: BLE001 - fall back to the in-memory cursor
-            print(f"  Warning: scan cursor read failed ({exc})")
+            print(
+                "  Warning: scan cursor read failed "
+                f"({safe_error_summary(exc, self._token)})"
+            )
             return self._memory
         try:
             return int(data.get("cursor") or 0)
@@ -476,7 +516,10 @@ class PullRequestReviewer(GitHubRepository):
                     {
                         "repository": self.repository,
                         "pr": pr["number"],
-                        "llm_provenance_error": f"{type(exc).__name__}: {exc}",
+                        "llm_provenance_error": (
+                            f"{type(exc).__name__}: "
+                            f"{safe_error_summary(exc, self.token)}"
+                        ),
                     }
                 ),
                 flush=True,
@@ -853,7 +896,8 @@ class PullRequestReviewer(GitHubRepository):
                         "pr": pr["number"],
                         "head_sha": sha,
                         "required_check_signal": "unavailable",
-                        "error": type(exc).__name__,
+                        "error_type": type(exc).__name__,
+                        "error": safe_error_summary(exc, self.token),
                     }
                 ),
                 flush=True,
@@ -1145,7 +1189,7 @@ class PullRequestReviewer(GitHubRepository):
         """This repository's scan position, created lazily like the intake."""
         cursor = self.__dict__.get("_cursor")
         if cursor is None:
-            cursor = self.__dict__["_cursor"] = ScanCursor(self.repository)
+            cursor = self.__dict__["_cursor"] = ScanCursor(self.repository, self.token)
         return cursor
 
     def _explicit_candidate(self, pr, label):
@@ -1355,6 +1399,7 @@ class PullRequestReviewer(GitHubRepository):
                         else pr.get("created_at") or ""
                     ),
                     "config": self.config,
+                    "token": self.token,
                     "start": lambda pr=pr, trigger=trigger, sha=sha,
                     trigger_label=trigger_label,
                     delivery_key=delivery_key: self._start_review(
@@ -1372,11 +1417,21 @@ class PullRequestReviewer(GitHubRepository):
                 else:
                     self.intake.register(record)
             except Exception as exc:  # noqa: BLE001 - one PR must not block the scan
-                failures.append(candidate.get("number", "?"))
+                failure = _review_failure(
+                    self.repository,
+                    candidate.get("number", "?"),
+                    exc,
+                    self.token,
+                )
+                failures.append(failure)
                 print(
-                    f"Failed to submit {self.repository} PR "
-                    f"#{candidate.get('number', '?')}: "
-                    f"{type(exc).__name__}: {exc}",
+                    json.dumps(
+                        {
+                            key: value
+                            for key, value in failure.items()
+                            if key != "exception"
+                        }
+                    ),
                     file=sys.stderr,
                     flush=True,
                 )
@@ -1385,10 +1440,7 @@ class PullRequestReviewer(GitHubRepository):
             # drains the candidates it collected, bounded by the per-run maximum.
             self.intake.drain()
         if failures:
-            raise RuntimeError(
-                "Reviewer scan failed for PRs: "
-                + ", ".join(f"#{number}" for number in failures)
-            )
+            _raise_review_failures(failures)
 
     def latest_label_event(self, number):
         return workflow._latest_trigger_label_event(self.token, self.repository, number)
@@ -1447,17 +1499,18 @@ def run_scan(dispatcher):
     failure is what the scan reports.
     """
     PullRequestReviewer.scan_intake = ReviewIntake()
-    failure = None
+    failures = []
     try:
         run_repositories(PullRequestReviewer, dispatcher=dispatcher)
     except Exception as exc:  # noqa: BLE001 - reported after the drain
-        failure = exc
+        failures.append(exc)
     try:
         PullRequestReviewer.scan_intake.drain()
     except Exception as exc:  # noqa: BLE001 - reported after the scan failure
-        failure = failure or exc
-    if failure is not None:
-        raise failure
+        failures.append(exc)
+    if failures:
+        summaries = [safe_error_summary(exc) for exc in failures]
+        raise RuntimeError("; ".join(summaries)) from safe_error_cause(failures[0])
 
 
 if __name__ == "__main__":

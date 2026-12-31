@@ -8,9 +8,8 @@ from urllib.error import HTTPError
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
-from openhands.sdk.conversation.state import ConversationExecutionStatus
-
 from github_automation_helpers import worker
+from openhands.sdk.conversation.state import ConversationExecutionStatus
 
 
 def _reviews(
@@ -853,9 +852,11 @@ def test_reviewer_ignores_a_draft_unlabeled_unrequested_pr(tmp_path, monkeypatch
 
 
 def test_reviewer_continues_after_one_submission_fails_then_reports_run_failure(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, capsys
 ):
     module, run = _reviewer(tmp_path, monkeypatch)
+    secret = "ghp_abcdefghijklmnopqrstuvwxyz1234567890"
+    run.token = secret
     prs = [
         {
             "number": number,
@@ -871,18 +872,76 @@ def test_reviewer_continues_after_one_submission_fails_then_reports_run_failure(
         "_latest_trigger_label_event",
         lambda *args: {"id": 7, "created_at": "now"},
     )
+    original_error = RuntimeError(
+        f"temporary failure: Authorization: Bearer {secret}; "
+        f"GITHUB_TOKEN={secret}"
+    )
     submit = Mock(
         side_effect=[
-            RuntimeError("temporary failure"),
+            original_error,
             {"disposition": "created", "conversation_id": "conversation"},
         ]
     )
     run.dispatcher.deliver = submit
 
-    with pytest.raises(RuntimeError, match="Reviewer scan failed for PRs: #1"):
+    with pytest.raises(
+        RuntimeError, match="#1 \\(owner/repo, RuntimeError: temporary failure"
+    ) as error:
         run.run()
 
     assert submit.call_count == 2
+    assert str(error.value.__cause__) == (
+        "RuntimeError: temporary failure: Authorization: [REDACTED]; "
+        "GITHUB_TOKEN=[REDACTED]"
+    )
+    assert "Authorization" in str(error.value)
+    assert "[REDACTED]" in str(error.value)
+    assert secret not in str(error.value)
+    output = capsys.readouterr().err
+    assert "owner/repo" in output
+    assert "temporary failure" in output
+    assert secret not in output
+
+
+def test_reviewer_aggregates_multiple_failures_and_continues(
+    tmp_path, monkeypatch, capsys
+):
+    module, run = _reviewer(tmp_path, monkeypatch)
+    prs = [
+        {
+            "number": number,
+            "labels": [{"name": "openhands-review"}],
+            "head": {"sha": f"head-{number}"},
+        }
+        for number in (1, 2, 3)
+    ]
+    run.gh_pages = lambda path: prs
+    run.gh = Mock(side_effect=[{"id": 99}, *prs])
+    monkeypatch.setattr(
+        module.workflow,
+        "_latest_trigger_label_event",
+        lambda *args: {"id": 7, "created_at": "now"},
+    )
+    first_error = TimeoutError("Agent Server timed out")
+    second_error = ValueError('GitHub returned api_key="secret-value"')
+    submit = Mock(
+        side_effect=[
+            first_error,
+            second_error,
+            {"disposition": "created", "conversation_id": "conversation"},
+        ]
+    )
+    run.dispatcher.deliver = submit
+
+    with pytest.raises(RuntimeError) as error:
+        run.run()
+
+    message = str(error.value)
+    assert "#1 (owner/repo, TimeoutError: Agent Server timed out)" in message
+    assert "#2 (owner/repo, ValueError: GitHub returned api_key=[REDACTED])" in message
+    assert str(error.value.__cause__) == "TimeoutError: Agent Server timed out"
+    assert submit.call_count == 3
+    assert "secret-value" not in capsys.readouterr().err
 
 
 def test_reviewer_scanner_has_no_conversation_or_runtime_code():
@@ -2353,6 +2412,30 @@ def _run_scan(module, reviewers):
         module.run_scan(dispatcher)
     finally:
         module.run_repositories = original
+        module.PullRequestReviewer.scan_intake = None
+
+
+def test_run_scan_reports_repository_and_drain_failures_together(tmp_path, monkeypatch):
+    module = worker("github-pr-reviewer", tmp_path, monkeypatch)
+    repository_error = RuntimeError("repository scan failed")
+    drain_error = RuntimeError("queued review failed")
+
+    def fail_scan(*args, **kwargs):
+        raise repository_error
+
+    def fail_drain(self):
+        raise drain_error
+
+    monkeypatch.setattr(module, "run_repositories", fail_scan)
+    monkeypatch.setattr(module.ReviewIntake, "drain", fail_drain)
+
+    try:
+        with pytest.raises(RuntimeError) as error:
+            module.run_scan(None)
+
+        assert str(error.value) == "repository scan failed; queued review failed"
+        assert str(error.value.__cause__) == "RuntimeError: repository scan failed"
+    finally:
         module.PullRequestReviewer.scan_intake = None
 
 

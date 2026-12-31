@@ -7,7 +7,9 @@ import github_client
 import pytest
 
 
-def test_repository_runs_are_isolated(tmp_path, monkeypatch):
+def test_repository_failures_keep_safe_context_and_continue(
+    tmp_path, monkeypatch, capsys
+):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("sys.argv", ["worker.py"])
     (tmp_path / "config.json").write_text(
@@ -19,21 +21,66 @@ def test_repository_runs_are_isolated(tmp_path, monkeypatch):
         )
     )
     visited = []
+    secret = "ghp_abcdefghijklmnopqrstuvwxyz1234567890"
+    original_error = RuntimeError(
+        f"GitHub request failed: Authorization: Bearer {secret}; "
+        f'GITHUB_TOKEN={secret}; {{"api_key": "private-value"}}'
+    )
 
     class Automation:
         def __init__(self, *, repository, github_token_secret, conversation):
             assert github_token_secret == "GITHUB_TOKEN"
             self.repository = repository
+            self.token = secret
 
         def run(self):
             visited.append(self.repository)
             if self.repository == "owner/failed":
-                raise TimeoutError
+                raise original_error
 
-    with pytest.raises(RuntimeError, match="owner/failed"):
+    with pytest.raises(RuntimeError, match="owner/failed") as error:
         github_client.run_repositories(Automation)
 
     assert visited == ["owner/failed", "owner/next"]
+    assert "RuntimeError" in str(error.value)
+    assert "GitHub request failed" in str(error.value)
+    assert "[REDACTED]" in str(error.value)
+    assert secret not in str(error.value)
+    assert "private-value" not in str(error.value)
+    assert str(error.value.__cause__) == (
+        "RuntimeError: GitHub request failed: Authorization: [REDACTED]; "
+        'GITHUB_TOKEN=[REDACTED]; {"api_key": [REDACTED]}'
+    )
+    assert secret not in str(error.value.__cause__)
+    output = capsys.readouterr().out
+    assert "owner/failed" in output
+    assert "GitHub request failed" in output
+    assert secret not in output
+    assert "private-value" not in output
+
+
+@pytest.mark.parametrize(
+    "message,expected",
+    [
+        ("", "No error message provided"),
+        ("x" * 600, "x" * 500 + "..."),
+    ],
+)
+def test_safe_error_summary_handles_empty_and_long_messages(message, expected):
+    assert github_client.safe_error_summary(RuntimeError(message)) == expected
+
+
+def test_safe_error_summary_redacts_secret_patterns():
+    summary = github_client.safe_error_summary(
+        RuntimeError(
+            'Authorization: Basic abc123; webhook_secret="hook-value"; '
+            "https://user:password@github.example/path; "
+            "eyJhbGciOiJIUzI1NiJ9.thisisalongpayloadsegment.signaturesegment"
+        )
+    )
+
+    for secret in ("abc123", "hook-value", "password", "eyJhbGciOiJIUzI1NiJ9"):
+        assert secret not in summary
 
 
 def test_pagination_rejects_a_non_list_response(monkeypatch):
