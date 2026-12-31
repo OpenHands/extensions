@@ -1,0 +1,50 @@
+{
+  "id": "agentrouter",
+  "name": "AgentRouter",
+  "description": "Give your agent one wallet for web research, sales leads, SEO, social data, and media generation. It can check API pricing before each call and get a receipt afterward.",
+  "categories": [
+    "Search",
+    "Research",
+    "Sales",
+    "Marketing"
+  ],
+  "appUrl": "https://www.agentrouter.to/",
+  "logoUrl": "https://www.agentrouter.to/brand/app-icon.svg",
+  "docsUrl": "https://docs.agentrouter.to/integrations/mcp?utm_source=openhands&utm_medium=integration",
+  "installHint": "Sign in with your AgentRouter account. Checking prices is free. Paid runs use your AgentRouter balance.",
+  "keywords": [
+    "research",
+    "competitor research",
+    "customer research",
+    "SEO",
+    "Reddit",
+    "web scraping",
+    "lead generation",
+    "contact enrichment",
+    "company data",
+    "social media",
+    "keyword research",
+    "image generation",
+    "video generation"
+  ],
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.agentrouter.to/"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "clientAuthentication": "none",
+          "scopes": [
+            "read",
+            "invoke"
+          ]
+        }
+      }
+    }
+  ]
+}
