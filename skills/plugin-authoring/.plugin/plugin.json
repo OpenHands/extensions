@@ -1,0 +1,19 @@
+{
+  "name": "plugin-authoring",
+  "version": "1.0.0",
+  "description": "Inspect, install, validate, and troubleshoot OpenHands plugins and their boundaries with MCP servers, skills, and Apps.",
+  "author": {
+    "name": "OpenHands"
+  },
+  "homepage": "https://github.com/OpenHands/extensions",
+  "repository": "https://github.com/OpenHands/extensions",
+  "license": "MIT",
+  "keywords": [
+    "plugin",
+    "plugin.json",
+    "mcp",
+    "skills",
+    "apps",
+    "trust"
+  ]
+}
