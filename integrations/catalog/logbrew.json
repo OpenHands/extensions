@@ -1,0 +1,67 @@
+{
+  "id": "logbrew",
+  "name": "LogBrew",
+  "description": "Read production errors, logs, traces, and releases, and triage issues in LogBrew.",
+  "categories": [
+    "Observability",
+    "Engineering"
+  ],
+  "appUrl": "https://logbrew.co",
+  "docsUrl": "https://docs.logbrew.co/guides/mcp",
+  "notes": "Uses LogBrew's official hosted MCP server. OAuth registers the client dynamically and grants the read scope; request write only when the agent must resolve, assign, or archive issues.",
+  "iconBg": "#FFFFFF",
+  "logoUrl": "https://cdn.jsdelivr.net/gh/OpenHands/extensions/integrations/icons/logbrew.svg",
+  "keywords": [
+    "errors",
+    "logs",
+    "traces",
+    "observability",
+    "monitoring"
+  ],
+  "installHint": "Prefer OAuth. For clients without OAuth, a LogBrew project read key works as a bearer token.",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://logbrew.co/oauth/authorize",
+          "tokenUrl": "https://logbrew.co/oauth/token",
+          "registrationUrl": "https://logbrew.co/oauth/register",
+          "scopes": [
+            "read"
+          ],
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://logbrew.co/mcp"
+          },
+          "additionalTokenParams": {
+            "resource": "https://logbrew.co/mcp"
+          }
+        }
+      },
+      "transport": {
+        "kind": "shttp",
+        "url": "https://logbrew.co/mcp"
+      }
+    },
+    {
+      "id": "api-key",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://logbrew.co/mcp"
+      },
+      "auth": {
+        "strategy": "bearer",
+        "credentialLabel": "LogBrew project read key",
+        "credentialPlaceholder": "Paste your LogBrew project read key",
+        "credentialHelp": "A project read key reads 1 project and cannot make changes. See https://docs.logbrew.co/guides/mcp#connect-with-a-read-key. Sent as Authorization: Bearer <key>.",
+        "credentialSecretName": "LOGBREW_READ_KEY",
+        "saveCredentialAsSecretByDefault": true
+      }
+    }
+  ]
+}
