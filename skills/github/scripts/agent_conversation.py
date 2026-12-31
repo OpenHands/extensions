@@ -4,7 +4,7 @@ import json
 import os
 import posixpath
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -28,6 +28,10 @@ except ImportError:
     TextContent = LocalWorkspace = RemoteWorkspace = None
 
 _CONVERSATION_KEY_PREFIX = "agent-conversation-"
+_DEFAULT_MAX_RECORDS = 200
+# Keep the dispatcher's own subject index well below any per-value KV limit
+# (distinct from the removed aggregate KV document cap).
+_MAX_INDEX_BYTES = 16 * 1024
 
 # How long a conversation the OpenHands API was asked to start may take to
 # appear before the start is taken to have failed and is made again.
@@ -49,13 +53,18 @@ def _register_tools() -> None:
     register_default_tools()
 
 
-def _kv_request(key: str, method: str, value: dict | None = None) -> dict | None:
+def _kv_http_request(
+    key: str, method: str, value: dict | None = None, query: str = ""
+) -> dict | None:
     base_url = os.environ.get("AUTOMATION_API_URL", "").rstrip("/")
     token = os.environ.get("AUTOMATION_KV_TOKEN", "")
     if not base_url or not token:
         raise RuntimeError("Automation KV is required for agent conversation dispatch")
+    url = f"{base_url}/v1/kv/{key}"
+    if query:
+        url = f"{url}?{query}"
     request = Request(
-        f"{base_url}/v1/kv/{key}",
+        url,
         data=json.dumps(value).encode() if value is not None else None,
         headers={
             "Authorization": f"Bearer {token}",
@@ -65,12 +74,22 @@ def _kv_request(key: str, method: str, value: dict | None = None) -> dict | None
     )
     try:
         with urlopen(request, timeout=90) as response:
-            body = json.load(response)
+            raw = response.read()
     except HTTPError as exc:
-        if method == "GET" and exc.code == 404:
+        if method in ("GET", "DELETE") and exc.code == 404:
             return None
         raise
+    return json.loads(raw) if raw.strip() else {}
+
+
+def _kv_request(key: str, method: str, value: dict | None = None) -> dict | None:
+    body = _kv_http_request(key, method, value)
+    if body is None:
+        return None
     return body.get("value") if method == "GET" else body
+
+
+_DEFAULT_KV_REQUEST = _kv_request
 
 
 class CloudConversations:
@@ -173,7 +192,14 @@ def _render(prompt, conversation_id) -> str:
 class AgentConversationDispatcher:
     """Deliver one revision at a time to a stable conversation for each subject."""
 
-    def __init__(self, isolated_workspaces: bool = False) -> None:
+    def __init__(
+        self,
+        isolated_workspaces: bool = False,
+        max_records: int = _DEFAULT_MAX_RECORDS,
+    ) -> None:
+        if max_records < 1:
+            raise ValueError("max_records must be at least 1")
+        self.max_records = max_records
         # An isolated conversation gets an empty working directory of its own
         # instead of the run's workspace, so it never starts in a directory
         # holding another conversation's checkout: the agent runtime loads
@@ -189,6 +215,8 @@ class AgentConversationDispatcher:
         self.profile_id = UUID(profile_id) if profile_id else None
         payload = json.loads(os.environ["AUTOMATION_EVENT_PAYLOAD"])
         self.automation_id = str(payload["automation_id"])
+        self._index_key = f"{_CONVERSATION_KEY_PREFIX}index-{self.automation_id}"
+        self._indexed_subjects: set[str] | None = None
         self._cloud = None if self.agent_url else CloudConversations()
         self._workspace: RemoteWorkspace | None = None
         self._secrets = {}
@@ -252,8 +280,8 @@ class AgentConversationDispatcher:
         identity leave `head` empty and keep the delivery-key-only behavior.
         `prompt` may be a function of the receiving conversation's id.
         """
-        conversation_id = uuid5(NAMESPACE_URL, f"{self.automation_id}:{subject}")
-        state_key = f"{_CONVERSATION_KEY_PREFIX}{conversation_id}"
+        conversation_id = self._conversation_id(subject)
+        state_key = self._state_key(subject)
         record = _kv_request(state_key, "GET") or {}
 
         same_delivery = record.get("delivery") == delivery
@@ -278,6 +306,11 @@ class AgentConversationDispatcher:
             )
 
         if disposition in ("deduplicated", "in_progress"):
+            if record:
+                if self._indexed_subjects is None:
+                    self._indexed_subjects = set(self._load_index())
+                if subject not in self._indexed_subjects:
+                    self._record_subject(subject)
             return {
                 "disposition": disposition,
                 "conversation_id": str(conversation_id),
@@ -296,15 +329,152 @@ class AgentConversationDispatcher:
         if error_retries:
             new_record["error_retries"] = error_retries
         _kv_request(state_key, "PUT", new_record)
+        self._record_subject(subject)
         return {
             "disposition": disposition,
             "conversation_id": str(conversation_id),
         }
 
+    def _conversation_id(self, subject: str) -> UUID:
+        return uuid5(NAMESPACE_URL, f"{self.automation_id}:{subject}")
+
+    def _state_key(self, subject: str) -> str:
+        return f"{_CONVERSATION_KEY_PREFIX}{self._conversation_id(subject)}"
+
+    @staticmethod
+    def _parse_index(data: object) -> list[str]:
+        if not isinstance(data, dict) or not isinstance(data.get("subjects"), list):
+            return []
+        seen: set[str] = set()
+        subjects: list[str] = []
+        for item in data["subjects"]:
+            if isinstance(item, str) and item and item not in seen:
+                seen.add(item)
+                subjects.append(item)
+        return subjects
+
+    def _load_index(self) -> list[str]:
+        subjects = self._parse_index(_kv_request(self._index_key, "GET"))
+        self._indexed_subjects = set(subjects)
+        return subjects
+
+    def _save_index(self, subjects: list[str]) -> None:
+        if not subjects:
+            _kv_request(self._index_key, "DELETE")
+        else:
+            _kv_request(self._index_key, "PUT", {"subjects": subjects})
+        self._indexed_subjects = set(subjects)
+
+    def _update_index(
+        self,
+        mutator: Callable[[list[str]], tuple[list[str], bool, list[str], object]],
+    ):
+        """Apply `mutator` to the dispatcher subject index with CAS when using HTTP KV.
+
+        `mutator(subjects)` returns `(updated_subjects, changed, to_delete, result)`.
+        `to_delete` keys are deleted only after the index write commits so a retried
+        CAS conflict never deletes a subject that was concurrently re-added.
+        """
+        if _kv_request is not _DEFAULT_KV_REQUEST:
+            subjects = self._load_index()
+            updated, changed, to_delete, result = mutator(subjects)
+            if changed:
+                self._save_index(updated)
+            for evicted in to_delete:
+                _kv_request(self._state_key(evicted), "DELETE")
+            return result
+
+        for attempt in range(5):
+            current = _kv_http_request(self._index_key, "GET", query="meta=true")
+            subjects = self._parse_index((current or {}).get("value"))
+            updated, changed, to_delete, result = mutator(subjects)
+            if not changed:
+                self._indexed_subjects = set(subjects)
+                return result
+            version = (current or {}).get("version") if isinstance(current, dict) else None
+            use_cas = attempt < 4
+            try:
+                if not updated:
+                    query = (
+                        f"if_version={version}"
+                        if (use_cas and version is not None)
+                        else ""
+                    )
+                    _kv_http_request(self._index_key, "DELETE", query=query)
+                else:
+                    if use_cas:
+                        query = (
+                            f"if_version={version}"
+                            if version is not None
+                            else "nx=true"
+                        )
+                    else:
+                        query = ""
+                    _kv_http_request(
+                        self._index_key, "PUT", {"subjects": updated}, query=query
+                    )
+            except HTTPError as exc:
+                if exc.code == 409 and use_cas:
+                    continue
+                raise
+            self._indexed_subjects = set(updated)
+            for evicted in to_delete:
+                _kv_request(self._state_key(evicted), "DELETE")
+            return result
+
+        return None
+
+    def _record_subject(self, subject: str) -> None:
+        def mutate(subjects: list[str]):
+            updated = [item for item in subjects if item != subject]
+            updated.append(subject)
+            evicted: list[str] = []
+            while len(updated) > 1 and (
+                len(updated) > self.max_records
+                or len(json.dumps({"subjects": updated}).encode("utf-8"))
+                > _MAX_INDEX_BYTES
+            ):
+                evicted.append(updated.pop(0))
+            return updated, True, evicted, None
+
+        self._update_index(mutate)
+
+    def release(self, subject: str) -> bool:
+        """Delete the dispatcher KV record for a terminal subject.
+
+        Preserves agent-server / cloud conversation history and unrelated KV state.
+        """
+        _kv_request(self._state_key(subject), "DELETE")
+
+        def mutate(subjects: list[str]):
+            if subject not in subjects:
+                return subjects, False, [], False
+            updated = [item for item in subjects if item != subject]
+            return updated, True, [], True
+
+        return bool(self._update_index(mutate))
+
+    def release_inactive(
+        self, prefix: str, active_subjects: Iterable[str]
+    ) -> list[str]:
+        """Release tracked dispatcher records under `prefix` not in `active_subjects`."""
+        active = set(active_subjects)
+
+        def mutate(subjects: list[str]):
+            released: list[str] = []
+            kept: list[str] = []
+            for subject in subjects:
+                if subject.startswith(prefix) and subject not in active:
+                    released.append(subject)
+                else:
+                    kept.append(subject)
+            return kept, bool(released), released, released
+
+        return list(self._update_index(mutate))
+
     def subject_conversation(self, subject: str) -> str | None:
         """The conversation this automation currently delivers `subject` to."""
-        conversation_id = uuid5(NAMESPACE_URL, f"{self.automation_id}:{subject}")
-        record = _kv_request(f"{_CONVERSATION_KEY_PREFIX}{conversation_id}", "GET")
+        record = _kv_request(self._state_key(subject), "GET")
         return (record or {}).get("conversation_id") or None
 
     def llm_provenance(self, conversation_id: str) -> tuple[str, str] | None:
@@ -382,6 +552,7 @@ class AgentConversationDispatcher:
         current_id = record.get("conversation_id") or conversation_id
         conversation = self._cloud.get(current_id)
 
+        dead_sandbox = False
         if conversation is None:
             started = time.time() - float(record.get("started_at") or 0)
             if started < _CLOUD_START_GRACE_SECONDS:
@@ -393,10 +564,11 @@ class AgentConversationDispatcher:
         elif conversation.get("sandbox_status") in ("ERROR", "MISSING"):
             if same_delivery:
                 return "deduplicated", current_id
+            dead_sandbox = True
             conversation = None
 
         if conversation is None:
-            new_id = uuid4() if record else conversation_id
+            new_id = uuid4() if (record or dead_sandbox) else conversation_id
             self._cloud.start(
                 new_id, self.profile_id, subject, _render(prompt, new_id)
             )
