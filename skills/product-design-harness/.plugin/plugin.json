@@ -1,0 +1,18 @@
+{
+  "name": "product-design-harness",
+  "version": "1.0.0",
+  "description": "Review product directions, features, workflows, experiments, launches, and investments through User, Evidence, and Business flows before execution.",
+  "author": {
+    "name": "CIS2042"
+  },
+  "homepage": "https://github.com/cis2042/ux3-product-design-harness",
+  "repository": "https://github.com/cis2042/ux3-product-design-harness",
+  "license": "MIT",
+  "keywords": [
+    "product-design",
+    "decision-review",
+    "ux3",
+    "evidence",
+    "product-management"
+  ]
+}
