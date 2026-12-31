@@ -15,6 +15,9 @@ const CLOUD_PORT_LINE = `Serve the game on port ${LOCAL_PORT}: the Game tab show
 const FEEDBACK_PREFIX = "Game feedback from the Game tab:";
 // The game-dev skill triggers on "game studio".
 const START_PREFIX = "Make this game in Game Studio:";
+// The game-dev skill reads this line; without it (Auto) the agent chooses.
+const ENGINE_LINE = "Engine:";
+const ENGINES = ["Godot", "Three.js"];
 const PAGE_PATH = "/extensions/game-studio/studio";
 const GAMES_PREFIX = "games/";
 const RELOAD_DELAY_MS = 1000;
@@ -44,7 +47,7 @@ const STYLE = `
 .oh-game-studio .intro{color:var(--oh-muted,#a3b0c4)}
 .oh-game-studio .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .oh-game-studio form.row>input,.oh-game-studio form.row>textarea{flex:1;min-width:0}
-.oh-game-studio input,.oh-game-studio textarea{height:36px;padding:0 12px;border:1px solid var(--oh-border,#4b5468);border-radius:8px;background:var(--oh-color-base-secondary,#21252f);color:var(--oh-contrast,#fff);font:inherit;box-sizing:border-box}
+.oh-game-studio input,.oh-game-studio select,.oh-game-studio textarea{height:36px;padding:0 12px;border:1px solid var(--oh-border,#4b5468);border-radius:8px;background:var(--oh-color-base-secondary,#21252f);color:var(--oh-contrast,#fff);font:inherit;box-sizing:border-box}
 .oh-game-studio textarea{height:72px;padding:8px 12px;resize:none}
 .oh-game-studio input[type=checkbox]{height:auto;margin:0}
 .oh-game-studio label.toggle{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--oh-muted,#a3b0c4)}
@@ -603,6 +606,10 @@ async function localPortAnswers(port) {
 
 function mountStart({ host, container, navigate, studio }) {
   const scope = createScope();
+  const engine = element("select", { name: "engine" }, [
+    element("option", { value: "", textContent: "Auto" }),
+    ...ENGINES.map((name) => element("option", { value: name, textContent: name })),
+  ]);
   const request = createSendForm(scope, {
     field: "textarea",
     name: "request",
@@ -612,13 +619,14 @@ function mountStart({ host, container, navigate, studio }) {
     emptyText: "Describe the game first.",
     pendingText: "Starting a conversation...",
     async submit(text) {
+      const engineLine = engine.value ? `${ENGINE_LINE} ${engine.value}` : "";
       // Saved games' ports must be known before picking one.
       await studio.load().catch(() => {});
       // On Cloud each sandbox has its own port 12000.
       const cloud = host.backend?.kind === "cloud";
       const port = cloud ? null : await studio.nextPort(typeof fetch === "function" ? localPortAnswers : null);
       const portLine = cloud ? CLOUD_PORT_LINE : port ? `${PORT_LINE} ${port}` : "";
-      const message = `${START_PREFIX}\n\n${text}${portLine ? `\n\n${portLine}` : ""}`;
+      const message = [START_PREFIX, text, engineLine, portLine].filter(Boolean).join("\n\n");
       let conversationId;
       try {
         ({ conversationId } = await host.conversation.start({ message }));
@@ -640,7 +648,8 @@ function mountStart({ host, container, navigate, studio }) {
     element("style", { textContent: STYLE }),
     element("div", { className: "start" }, [
       element("h1", { textContent: "What game do you want to make?" }),
-      element("p", { className: "intro", textContent: "Describe it and press Start. The agent builds it with Godot in a new conversation: watch the chat beside the game, which reloads each time the agent finishes a change." }),
+      element("p", { className: "intro", textContent: "Describe it and press Start. The agent builds it in a new conversation: watch the chat beside the game, which reloads each time the agent finishes a change." }),
+      element("label", { className: "toggle" }, ["Engine", engine]),
       request.form,
       request.status,
       element("h2", { textContent: "Your games" }),

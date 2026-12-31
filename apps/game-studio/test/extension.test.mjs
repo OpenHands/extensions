@@ -542,6 +542,21 @@ describe("studio: start a game", () => {
     assert.equal(view.chatStatus().textContent, "Connecting...");
   });
 
+  it("offers Auto, Godot and Three.js, and names the picked engine to the agent", async () => {
+    const { view, calls } = await openStudio(studioHost().options);
+    const engine = view.q("select[name=engine]");
+    assert.deepEqual([...engine.querySelectorAll("option")].map((option) => option.textContent), ["Auto", "Godot", "Three.js"]);
+    // linkedom's select.value is read-only.
+    engine.querySelector("option[value='Three.js']").selected = true;
+    view.start("pong");
+    await settle();
+    assert.equal(
+      calls.start[0].message,
+      "Make this game in Game Studio:\n\npong\n\nEngine: Three.js\n\n" +
+        "Serve the game on port 12000: the Game tab shows this sandbox's WORKER_1 URL, which is port 12000.",
+    );
+  });
+
   it("shows the error, keeps the text and adds no game when start rejects", async () => {
     const fake = studioHost({
       start: async () => {
