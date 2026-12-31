@@ -1,0 +1,38 @@
+{
+  "id": "linkbunny",
+  "name": "LinkBunny",
+  "description": "Propose and manage contextual nofollow link exchanges through the local LinkBunny MCP server.",
+  "docsUrl": "https://getlinkbunny.com/docs/agents",
+  "notes": "Runs locally through the published LinkBunny package. Sign in with the package's login command or provide LINKBUNNY_API_TOKEN before connecting.",
+  "connectionOptions": [
+    {
+      "id": "local",
+      "provider": "mcp",
+      "transport": {
+        "kind": "stdio",
+        "serverName": "linkbunny",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@linkbunny/mcp@0.1.11"
+        ],
+        "envFields": [
+          {
+            "key": "LINKBUNNY_API_TOKEN",
+            "label": "LinkBunny API token",
+            "type": "password",
+            "required": false,
+            "helperText": "Optional. Provide a LinkBunny account API token, or sign in locally with npx -y @linkbunny/mcp@0.1.11 login.",
+            "helperLink": "https://getlinkbunny.com/docs/agents"
+          }
+        ]
+      },
+      "auth": {
+        "strategy": "api_key",
+        "credentialLabel": "LinkBunny API token",
+        "credentialPlaceholder": "Paste a LinkBunny API token",
+        "credentialHelp": "Optional. You can sign in locally with the package login command instead of providing a token."
+      }
+    }
+  ]
+}
