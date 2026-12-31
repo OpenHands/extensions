@@ -1,0 +1,54 @@
+{
+  "id": "corpusiq",
+  "name": "CorpusIQ",
+  "description": "Ask business questions across connected tools like Gmail, Shopify, QuickBooks and Google Ads, with every answer showing where each number came from.",
+  "categories": [
+    "Analytics",
+    "Operations"
+  ],
+  "appUrl": "https://www.corpusiq.io",
+  "docsUrl": "https://www.corpusiq.io/developers",
+  "logoUrl": "https://www.corpusiq.io/logo.svg",
+  "notes": "Uses CorpusIQ's hosted MCP server. OAuth is handled by the server via browser sign-in with dynamic client registration (PKCE S256, token endpoint auth method none). External source retrieval is read-only; CorpusIQ control-plane tools, which change CorpusIQ settings, are separately annotated.",
+  "keywords": [
+    "business intelligence",
+    "analytics",
+    "reporting",
+    "business data",
+    "quickbooks",
+    "shopify",
+    "stripe"
+  ],
+  "installHint": "Sign in with your CorpusIQ account through the browser OAuth flow when prompted; no client credentials or API key are needed. A 30-day free trial is available without a credit card.",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp2.corpusiq.io/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://mcp2.corpusiq.io/oauth/authorize",
+          "tokenUrl": "https://mcp2.corpusiq.io/oauth/token",
+          "registrationUrl": "https://mcp2.corpusiq.io/oauth/register",
+          "scopes": [
+            "openid",
+            "email",
+            "profile"
+          ],
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://mcp2.corpusiq.io/mcp"
+          },
+          "additionalTokenParams": {
+            "resource": "https://mcp2.corpusiq.io/mcp"
+          }
+        }
+      }
+    }
+  ]
+}
