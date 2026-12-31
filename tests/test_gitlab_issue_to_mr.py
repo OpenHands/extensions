@@ -401,6 +401,52 @@ def test_the_conversation_payload_carries_no_secrets_block_when_there_are_none(
     assert sent["body"]["workspace"] == {"working_dir": str(tmp_path)}
 
 
+def test_a_local_run_with_an_agent_profile_starts_from_that_profile(
+    main, monkeypatch, tmp_path
+):
+    """On a local Agent Canvas the selected profile decides the agent, not the
+    LLM in Settings."""
+    sent = {}
+
+    monkeypatch.setenv("AUTOMATION_AGENT_PROFILE_ID", "profile-1")
+    monkeypatch.setattr(
+        main, "_get_agent_dict", lambda url, key: pytest.fail("agent built by hand")
+    )
+    monkeypatch.setattr(main, "_build_secrets_payload", lambda url, key: {})
+    monkeypatch.setattr(main, "_get_mcp_config", lambda url, key: None)
+
+    def fake_request(agent_url, api_key, method, path, body=None):
+        sent["body"] = body
+        return {"id": "conv-1"}
+
+    monkeypatch.setattr(main, "_oh_request", fake_request)
+    main.create_conversation("http://agent", "key", "do the thing", tmp_path)
+
+    assert sent["body"]["agent_profile_id"] == "profile-1"
+    assert "agent" not in sent["body"]
+
+
+def test_a_local_run_without_an_agent_profile_builds_the_agent(
+    main, monkeypatch, tmp_path
+):
+    sent = {}
+
+    monkeypatch.delenv("AUTOMATION_AGENT_PROFILE_ID", raising=False)
+    monkeypatch.setattr(main, "_get_agent_dict", lambda url, key: {"kind": "Agent"})
+    monkeypatch.setattr(main, "_build_secrets_payload", lambda url, key: {})
+    monkeypatch.setattr(main, "_get_mcp_config", lambda url, key: None)
+
+    def fake_request(agent_url, api_key, method, path, body=None):
+        sent["body"] = body
+        return {"id": "conv-1"}
+
+    monkeypatch.setattr(main, "_oh_request", fake_request)
+    main.create_conversation("http://agent", "key", "do the thing", tmp_path)
+
+    assert sent["body"]["agent"] == {"kind": "Agent"}
+    assert "agent_profile_id" not in sent["body"]
+
+
 # ── MCP servers handed to the conversation ────────────────────────────────────
 
 
