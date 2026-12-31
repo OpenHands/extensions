@@ -1,0 +1,20 @@
+{
+  "name": "drive9",
+  "version": "1.0.0",
+  "description": "Persist, mount, and semantically search files across agent sessions and sandboxes using the Drive9 CLI, built-in MCP server, or TypeScript SDK.",
+  "author": {
+    "name": "OpenHands",
+    "email": "contact@all-hands.dev"
+  },
+  "homepage": "https://drive9.ai",
+  "repository": "https://github.com/mem9-ai/drive9",
+  "license": "Apache-2.0",
+  "keywords": [
+    "drive9",
+    "filesystem",
+    "storage",
+    "mcp",
+    "persistence",
+    "semantic-search"
+  ]
+}
