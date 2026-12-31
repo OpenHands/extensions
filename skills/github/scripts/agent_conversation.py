@@ -35,10 +35,10 @@ _CLOUD_START_GRACE_SECONDS = 10 * 60
 # How long to wait for a paused conversation's sandbox to come back up.
 _CLOUD_RESUME_TIMEOUT_SECONDS = 120
 _CLOUD_POLL_SECONDS = 3
-# How many times a matched delivery whose conversation ended in ERROR is sent
-# again. The delivery key never changes for a stable subject, so without a
-# retry its work is stranded; without a bound, a conversation that fails the
-# same way every time would be re-run on every scan.
+# How many times a matched delivery whose conversation ended in ERROR or STUCK
+# is sent again. The delivery key never changes for a stable subject, so
+# without a retry its work is stranded; without a bound, a conversation that
+# fails the same way every time would be re-run on every scan.
 _MAX_ERROR_RETRIES = 2
 
 
@@ -168,6 +168,14 @@ def _render(prompt, conversation_id) -> str:
     is.
     """
     return prompt(str(conversation_id)) if callable(prompt) else prompt
+
+
+def _retry_prompt(prompt, conversation_id) -> str:
+    return (
+        f"{_render(prompt, conversation_id)}\n\n"
+        "The previous attempt got stuck. You must not repeat the failing "
+        "command; try a different approach to finish the task."
+    )
 
 
 class AgentConversationDispatcher:
@@ -409,13 +417,13 @@ class AgentConversationDispatcher:
             if status in ("idle", "paused"):
                 self._cloud.run(conversation)
                 return "resumed", current_id
-            if status == "error" and can_retry:
+            if status in ("error", "stuck") and can_retry:
                 # The delivery matched but its conversation died before the work
                 # finished, so send the revision again rather than strand it.
                 # The API reports an execution status only while the sandbox
                 # runs, so an errored conversation whose sandbox was already
                 # paused is not seen here and keeps reporting deduplicated.
-                self._cloud.send(conversation, _render(prompt, current_id))
+                self._cloud.send(conversation, _retry_prompt(prompt, current_id))
                 return "retried", current_id
             return "deduplicated", current_id
         self._cloud.send(conversation, _render(prompt, current_id))
@@ -471,14 +479,19 @@ class AgentConversationDispatcher:
                         conversation.run(blocking=False)
                     elif (
                         conversation.state.execution_status
-                        == ConversationExecutionStatus.ERROR
+                        in (
+                            ConversationExecutionStatus.ERROR,
+                            ConversationExecutionStatus.STUCK,
+                        )
                         and can_retry
                     ):
                         # The delivery matched but its conversation died before
                         # the work finished, so send the revision again rather
                         # than strand it.
                         conversation.update_secrets(self._secrets)
-                        conversation.send_message(_render(prompt, conversation_id))
+                        conversation.send_message(
+                            _retry_prompt(prompt, conversation_id)
+                        )
                         conversation.run(blocking=False)
                         disposition = "retried"
                     else:
