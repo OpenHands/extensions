@@ -1,0 +1,35 @@
+{
+  "id": "tinyfish",
+  "name": "TinyFish",
+  "description": "Web search, page fetch, and browser agents for live web data.",
+  "appUrl": "https://www.tinyfish.ai",
+  "docsUrl": "https://docs.tinyfish.ai/mcp-integration",
+  "iconBg": "var(--oh-surface)",
+  "keywords": [
+    "search",
+    "web",
+    "fetch",
+    "scraping",
+    "browser",
+    "research"
+  ],
+  "installHint": "Paste your TinyFish API key. It is sent as Authorization: Bearer <key> to TinyFish's hosted MCP server.",
+  "connectionOptions": [
+    {
+      "id": "api-key",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://agent.tinyfish.ai/mcp"
+      },
+      "auth": {
+        "strategy": "bearer",
+        "credentialLabel": "TinyFish API key",
+        "credentialPlaceholder": "sk-tinyfish-...",
+        "credentialHelp": "Create one at [agent.tinyfish.ai/api-keys](https://agent.tinyfish.ai/api-keys). Sent as Authorization: Bearer <key>.",
+        "credentialSecretName": "TINYFISH_API_KEY",
+        "saveCredentialAsSecretByDefault": true
+      }
+    }
+  ]
+}
