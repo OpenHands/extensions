@@ -1,0 +1,40 @@
+{
+  "id": "embarko",
+  "name": "Embarko",
+  "description": "A shared workspace to publish, use and improve anything built with AI.",
+  "categories": [
+    "Workspace & Productivity",
+    "Cloud & Infrastructure"
+  ],
+  "appUrl": "https://embarko.ai",
+  "docsUrl": "https://embarko.ai/docs/quickstart",
+  "installHint": "claude mcp add --transport http embarko https://mcp.embarko.ai/mcp",
+  "notes": "OAuth 2.1 (sign in to Embarko once)",
+  "connectionOptions": [
+    {
+      "id": "oauth",
+      "provider": "mcp",
+      "transport": {
+        "kind": "shttp",
+        "url": "https://mcp.embarko.ai/mcp"
+      },
+      "auth": {
+        "strategy": "oauth2",
+        "oauth": {
+          "authorizationUrl": "https://mcp.embarko.ai/oauth/6aa6e50e3f46d251d268bd9d/authorize",
+          "tokenUrl": "https://mcp.embarko.ai/oauth/6aa6e50e3f46d251d268bd9d/token",
+          "registrationUrl": "https://mcp.embarko.ai/oauth/6aa6e50e3f46d251d268bd9d/register",
+          "pkce": true,
+          "clientAuthentication": "none",
+          "additionalAuthorizationParams": {
+            "resource": "https://mcp.embarko.ai/mcp"
+          },
+          "additionalTokenParams": {
+            "resource": "https://mcp.embarko.ai/mcp"
+          }
+        }
+      }
+    }
+  ],
+  "logoUrl": "https://embarko.ai/assets/embarko-icon.svg"
+}
