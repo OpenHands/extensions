@@ -65,9 +65,12 @@ empty state.
 
 ## `reviews` Map
 
-Key: `"{pr_number}:label:{label_event_id}"`. This makes the latest GitHub
-`labeled` event the idempotency key. Re-applying the trigger label creates a new
-GitHub event and therefore a new review request.
+Key: `"{pr_number}:label:{label_event_id}"` for review records. This makes the
+latest GitHub `labeled` event the idempotency key. Re-applying the trigger label
+creates a new GitHub event and therefore a new review request. A head over the
+diff limit is recorded separately as
+`"{pr_number}:label:{label_event_id}:large:{head_sha}"`, so a new head can be
+evaluated under the same label event.
 
 Value: **ReviewRecord**
 
@@ -96,6 +99,7 @@ Value: **ReviewRecord**
 | `closed` | Final result was handled, or the PR closed before collection |
 | `stale` | PR head SHA changed before the review completed, so the result was suppressed |
 | `expired` | Conversation never reached a terminal status within `MAX_ACTIVE_AGE` (2 h) and was abandoned |
+| `skipped-large` | The current head's additions plus deletions exceeded `max_diff_lines`; no review conversation was started |
 
 When a review becomes stale, `stale_reason` records the old and new head SHAs.
 When a review closes after posting, `completed_at` records the completion time.
@@ -146,6 +150,11 @@ because the trigger label was absent.
 
 ```
 Trigger label applied on GitHub
+        |
+        +-- diff exceeds limit --------> [skipped-large]
+        |                                comment kept in sync; no conversation
+        |                                failed update retries next scan
+        |                                new head is checked independently
         |
         v
 [starting] - label event claimed and saved, before any slow work

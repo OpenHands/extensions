@@ -1,6 +1,6 @@
 {
   "id": "github-pr-reviewer",
-  "version": "1.11.3",
+  "version": "1.12.0",
   "name": "GitHub code review",
   "category": "Code review",
   "description": "An agent reviews the open pull requests that need it and posts the review on GitHub.",
@@ -18,7 +18,7 @@
   },
   "popularityRank": 100,
   "estimatedSetupMinutes": 4,
-  "exampleImplementation": "A scheduled scan of the trigger label, of open PRs (including drafts) holding an outstanding reviewer request, and of every open non-draft PR nobody requested whose current head may be green and unreviewed, or a GitHub reviewer-request event, selects a PR head and submits an idempotent subject turn. Each scheduled scan classifies the full backlog, while the global per-run quota limits only newly created review conversations; blocked and pending heads consume no launch slot, and explicit requests retain priority. The scheduled scan orders eligible heads with explicit requests first and then oldest-first, and starts at most a small configurable number of new conversations per scan across every repository. The profile-backed agent clones that exact head in its runtime, applies an early repository-ownership and product/architecture scope gate, then reuses the established review workflow, runs appropriate tests, and publishes a readable native review. A native approval, or a maintainer-decision scope stop, can then be handed to a code-aware human maintainer.",
+  "exampleImplementation": "A scheduled scan of the trigger label, of open PRs (including drafts) holding an outstanding reviewer request, and of every open non-draft PR nobody requested whose current head may be green and unreviewed, or a GitHub reviewer-request event, selects a PR head and submits an idempotent subject turn. A deterministic additions-plus-deletions gate skips heads over the configurable size limit (default 800) before starting a conversation. Each scheduled scan classifies the full backlog, while the global per-run quota limits only newly created review conversations; blocked and pending heads consume no launch slot, and explicit requests retain priority. The scheduled scan orders eligible heads with explicit requests first and then oldest-first, and starts at most a small configurable number of new conversations per scan across every repository. The profile-backed agent clones that exact head in its runtime, applies an early repository-ownership and product/architecture scope gate, then reuses the established review workflow, runs appropriate tests, and publishes a readable native review. A native approval, or a maintainer-decision scope stop, can then be handed to a code-aware human maintainer.",
   "impact": {
     "basis": "completed-runs",
     "one": "1 PR review sweep completed",
@@ -136,11 +136,21 @@
           "help": "Name of the secret holding the GitHub token. On OpenHands Cloud and Enterprise, leave the default when GitHub is connected under Settings > Integrations: no saved secret is needed, the connected account's token is used, and the review is published by that account. On a local Agent Canvas this is the secret the GitHub integration saved; include it in the selected profile so the delegated agent can use GitHub.",
           "default": "GITHUB_PERSONAL_ACCESS_TOKEN",
           "required": true
+        },
+        "maxDiffLines": {
+          "type": "number",
+          "label": "Maximum changed lines",
+          "help": "Skip a pull request before starting an agent when additions plus deletions exceed this value. Zero disables the size gate.",
+          "default": 800,
+          "required": true,
+          "constraints": {
+            "min": 0
+          }
         }
       }
     },
     "bundle": {
-      "version": "1.11.3",
+      "version": "1.12.0",
       "entrypoint": "python3 worker.py",
       "timeout": 300,
       "files": {
@@ -158,10 +168,11 @@
         "max_new_per_run": "{{form.maxNewPerRun}}",
         "review_tone": "{{form.reviewTone}}",
         "maintainers": "{{form.maintainers}}",
-        "github_token_secret": "{{form.githubTokenSecret}}"
+        "github_token_secret": "{{form.githubTokenSecret}}",
+        "max_diff_lines": "{{form.maxDiffLines}}"
       }
     },
     "filter": "contains({{form.repositories}}, repository.full_name) && contains(keys(@), 'pull_request') && ((action == 'review_requested' && requested_reviewer.login == '{{form.triggerReviewer}}') || (action == 'submitted' && contains(keys(@), 'review') && review.user.login == '{{form.triggerReviewer}}'))",
-    "message": "Configure the repositories, trigger, review tone, optional maintainer roster, credential name, per-scan new-review bound, and agent profile."
+    "message": "Configure repositories, trigger, review tone, optional maintainer roster, credential name, per-scan new-review bound, and maximum changed lines."
   }
 }

@@ -933,7 +933,18 @@ class PullRequestReviewer(GitHubRepository):
         """
         short = sha[:12]
         listed = "\n".join(f"- `{name}`" for name in names)
-        if state == "blocked":
+        if state == "large":
+            heading = "### ⛔ Review skipped: diff exceeds the configured size budget"
+            lead = (
+                f"The current head `{short}` changes more lines than the "
+                "configured deterministic review budget, so no review "
+                "conversation was started:"
+            )
+            action = (
+                "Split the pull request into smaller changes and apply the "
+                "trigger label to the resulting head when it is ready for review."
+            )
+        elif state == "blocked":
             heading = "### ⚠️ Review paused: current-head checks did not pass"
             lead = (
                 f"The current head `{short}` has checks that did not pass, so no "
@@ -1009,6 +1020,21 @@ class PullRequestReviewer(GitHubRepository):
         without starting an agent.
         """
         sha = pr["head"]["sha"]
+        limit = workflow.normalize_diff_line_limit(
+            self.config.get("max_diff_lines", workflow.MAX_DIFF_LINES)
+        )
+        exceeded, total = workflow.diff_exceeds_limit(pr, limit)
+        if exceeded:
+            if explain:
+                names = [f"diff lines: {total} (limit {limit})"]
+                marker = f"{CHECK_GATE_MARKER}large:{sha} -->"
+                self._gate_comment(
+                    pr["number"],
+                    marker,
+                    self._gate_body(sha, "large", names, scheduled),
+                    names,
+                )
+            return "large", sha
         if requested:
             return "green", sha
         state, names = self._classify_check_runs(pr)

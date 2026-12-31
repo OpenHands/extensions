@@ -21,7 +21,8 @@
         "githubTokenSecret": "GITHUB_PERSONAL_ACCESS_TOKEN",
         "maintainers": "",
         "triggerReviewer": "all-hands-bot",
-        "maxNewPerRun": 2
+        "maxNewPerRun": 2,
+        "maxDiffLines": 800
       },
       "upload": {
         "request": {
@@ -34,9 +35,11 @@
           "packs": [
             "config.json",
             "main.py",
+            "agent_conversation.py",
             "github_client.py",
             "maintainer_handoff.py",
-            "worker.py"
+            "worker.py",
+            "publication.py"
           ]
         },
         "response": {
@@ -68,7 +71,7 @@
               "timeout": 300,
               "template": {
                 "id": "github-pr-reviewer",
-                "version": "1.11.3",
+                "version": "1.12.0",
                 "config": {
                   "repos": [
                     "OpenHands/agent-server-gui"
@@ -78,7 +81,8 @@
                   "github_token_secret": "GITHUB_PERSONAL_ACCESS_TOKEN",
                   "maintainers": "",
                   "trigger_reviewer": "all-hands-bot",
-                  "max_new_per_run": 2
+                  "max_new_per_run": 2,
+                  "max_diff_lines": 800
                 }
               }
             }
@@ -108,7 +112,7 @@
             "timeout": 300,
             "template": {
               "id": "github-pr-reviewer",
-              "version": "1.11.3",
+              "version": "1.12.0",
               "config": {
                 "repos": [
                   "OpenHands/agent-server-gui"
@@ -118,7 +122,8 @@
                 "github_token_secret": "GITHUB_PERSONAL_ACCESS_TOKEN",
                 "maintainers": "",
                 "trigger_reviewer": "all-hands-bot",
-                "max_new_per_run": 2
+                "max_new_per_run": 2,
+                "max_diff_lines": 800
               }
             }
           }
@@ -166,7 +171,8 @@
         "githubTokenSecret": "GITHUB_PERSONAL_ACCESS_TOKEN",
         "maintainers": "",
         "triggerReviewer": "all-hands-bot",
-        "maxNewPerRun": 2
+        "maxNewPerRun": 2,
+        "maxDiffLines": 800
       },
       "upload": {
         "request": {
@@ -179,9 +185,11 @@
           "packs": [
             "config.json",
             "main.py",
+            "agent_conversation.py",
             "github_client.py",
             "maintainer_handoff.py",
-            "worker.py"
+            "worker.py",
+            "publication.py"
           ]
         },
         "response": {
@@ -213,7 +221,7 @@
               "timeout": 300,
               "template": {
                 "id": "github-pr-reviewer",
-                "version": "1.11.3",
+                "version": "1.12.0",
                 "config": {
                   "repos": [
                     "OpenHands/agent-server-gui",
@@ -224,7 +232,8 @@
                   "github_token_secret": "GITHUB_PERSONAL_ACCESS_TOKEN",
                   "maintainers": "",
                   "trigger_reviewer": "all-hands-bot",
-                  "max_new_per_run": 2
+                  "max_new_per_run": 2,
+                  "max_diff_lines": 800
                 }
               }
             }
@@ -254,7 +263,7 @@
             "timeout": 300,
             "template": {
               "id": "github-pr-reviewer",
-              "version": "1.11.3",
+              "version": "1.12.0",
               "config": {
                 "repos": [
                   "OpenHands/agent-server-gui",
@@ -265,7 +274,8 @@
                 "github_token_secret": "GITHUB_PERSONAL_ACCESS_TOKEN",
                 "maintainers": "",
                 "trigger_reviewer": "all-hands-bot",
-                "max_new_per_run": 2
+                "max_new_per_run": 2,
+                "max_diff_lines": 800
               }
             }
           }
@@ -296,7 +306,7 @@
             "preset_metadata": {
               "template": {
                 "id": "github-pr-reviewer",
-                "version": "1.11.3",
+                "version": "1.12.0",
                 "config": {
                   "repos": [
                     "OpenHands/agent-server-gui",
@@ -307,7 +317,8 @@
                   "github_token_secret": "GITHUB_PERSONAL_ACCESS_TOKEN",
                   "maintainers": "",
                   "trigger_reviewer": "all-hands-bot",
-                  "max_new_per_run": 2
+                  "max_new_per_run": 2,
+                  "max_diff_lines": 800
                 }
               }
             }
@@ -330,7 +341,8 @@
         "githubTokenSecret": "GITHUB_PERSONAL_ACCESS_TOKEN",
         "maintainers": "",
         "triggerReviewer": "all-hands-bot",
-        "maxNewPerRun": 2
+        "maxNewPerRun": 2,
+        "maxDiffLines": 800
       },
       "preflight": {
         "request": {
@@ -351,7 +363,7 @@
               "timeout": 300,
               "template": {
                 "id": "github-pr-reviewer",
-                "version": "1.11.3",
+                "version": "1.12.0",
                 "config": {
                   "repos": [
                     "OpenHands/agent-server-gui"
@@ -361,7 +373,8 @@
                   "github_token_secret": "GITHUB_PERSONAL_ACCESS_TOKEN",
                   "maintainers": "",
                   "trigger_reviewer": "all-hands-bot",
-                  "max_new_per_run": 2
+                  "max_new_per_run": 2,
+                  "max_diff_lines": 800
                 }
               }
             }
@@ -400,7 +413,8 @@
         "githubTokenSecret": "GITHUB_PERSONAL_ACCESS_TOKEN",
         "maintainers": "",
         "triggerReviewer": "all-hands-bot",
-        "maxNewPerRun": 2
+        "maxNewPerRun": 2,
+        "maxDiffLines": 800
       },
       "upload": {
         "request": {
@@ -413,9 +427,11 @@
           "packs": [
             "config.json",
             "main.py",
+            "agent_conversation.py",
             "github_client.py",
             "maintainer_handoff.py",
-            "worker.py"
+            "worker.py",
+            "publication.py"
           ]
         },
         "response": {
@@ -444,7 +460,7 @@
             "timeout": 300,
             "template": {
               "id": "github-pr-reviewer",
-              "version": "1.11.3",
+              "version": "1.12.0",
               "config": {
                 "repos": [
                   "OpenHands/agent-server-gui"
@@ -454,7 +470,8 @@
                 "github_token_secret": "GITHUB_PERSONAL_ACCESS_TOKEN",
                 "maintainers": "",
                 "trigger_reviewer": "all-hands-bot",
-                "max_new_per_run": 2
+                "max_new_per_run": 2,
+                "max_diff_lines": 800
               }
             }
           }
@@ -496,7 +513,8 @@
         "githubTokenSecret": "GITHUB_PERSONAL_ACCESS_TOKEN",
         "maintainers": "",
         "triggerReviewer": "all-hands-bot",
-        "maxNewPerRun": 2
+        "maxNewPerRun": 2,
+        "maxDiffLines": 800
       },
       "upload": {
         "request": {
@@ -509,9 +527,11 @@
           "packs": [
             "config.json",
             "main.py",
+            "agent_conversation.py",
             "github_client.py",
             "maintainer_handoff.py",
-            "worker.py"
+            "worker.py",
+            "publication.py"
           ]
         },
         "response": {
@@ -540,7 +560,7 @@
             "timeout": 300,
             "template": {
               "id": "github-pr-reviewer",
-              "version": "1.11.3",
+              "version": "1.12.0",
               "config": {
                 "repos": [
                   "OpenHands/agent-server-gui"
@@ -550,7 +570,8 @@
                 "github_token_secret": "GITHUB_PERSONAL_ACCESS_TOKEN",
                 "maintainers": "",
                 "trigger_reviewer": "all-hands-bot",
-                "max_new_per_run": 2
+                "max_new_per_run": 2,
+                "max_diff_lines": 800
               }
             },
             "repos": [
@@ -594,7 +615,8 @@
         ],
         "githubTokenSecret": "GITHUB_TOKEN_REVIEW",
         "maintainers": "neubig,malhotra5",
-        "maxNewPerRun": 2
+        "maxNewPerRun": 2,
+        "maxDiffLines": 800
       },
       "preflight": {
         "request": {
@@ -616,7 +638,7 @@
               "timeout": 300,
               "template": {
                 "id": "github-pr-reviewer",
-                "version": "1.11.3",
+                "version": "1.12.0",
                 "config": {
                   "repos": [
                     "OpenHands/automation"
@@ -626,7 +648,8 @@
                   "review_tone": "concise",
                   "maintainers": "neubig,malhotra5",
                   "github_token_secret": "GITHUB_TOKEN_REVIEW",
-                  "max_new_per_run": 2
+                  "max_new_per_run": 2,
+                  "max_diff_lines": 800
                 }
               }
             }
