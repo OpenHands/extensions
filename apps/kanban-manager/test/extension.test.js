@@ -94,6 +94,9 @@ function hostWithStore({
   home = "/home/tester",
   files = {},
   workspaces = {},
+  /* Thrown by /api/workspaces instead of answering, the way an agent server
+     without the workspace registry fails it. */
+  workspacesError = null,
   /* What /api/file/search_subdirs reports under every workspace parent. */
   subdirs = [],
   /* Automation backend doubles, keyed by id. `null` for an id the backend
@@ -124,7 +127,10 @@ function hostWithStore({
         calls.push({ path, method, body });
         if (path === "/api/file/home") return { home };
         if (path === "/api/profiles") return profiles;
-        if (path === "/api/workspaces") return workspaces;
+        if (path === "/api/workspaces") {
+          if (workspacesError) throw workspacesError;
+          return workspaces;
+        }
         if (path.startsWith("/api/automation/v1")) {
           const rest = path.slice("/api/automation/v1".length);
           if (method === "POST" && rest === "") return { id: createdAutomationId };
@@ -969,6 +975,167 @@ describe("workspace picker", () => {
     );
     assert.equal(option.textContent, "demo");
     dispose();
+  });
+
+  /* "group: value = label" for every option the picker offers, in order. */
+  function pickerOptions(container) {
+    return [...container.querySelectorAll("#workspace-select optgroup")].flatMap((group) =>
+      [...group.querySelectorAll("option")].map(
+        (option) => `${group.label}: ${option.getAttribute("value")} = ${option.textContent}`,
+      ));
+  }
+
+  /* With no workspace to open, the first render shows the empty state, and
+     it comes after the picker is filled. */
+  function pickerFilled(container) {
+    return waitFor(() => !container.querySelector("#empty-state").hasAttribute("hidden"));
+  }
+
+  /* Canvas registers a workspace on the agent server by path; a workspace
+     parent is only one way to find more. With no parent configured the
+     picker came up empty. The ./_ filter is for listed subdirectories, so a
+     registered name is offered whatever it starts with. */
+  it("offers directly registered workspaces when no parent is configured", async () => {
+    dom.store.clear();
+    const home = "/home/tester";
+    const { host, disk } = hostWithStore({
+      home,
+      workspaces: {
+        workspaces: [
+          { id: "/srv/alpha", name: "alpha", path: "/srv/alpha" },
+          { id: "/srv/_beta", name: "_beta", path: "/srv/_beta" },
+          { id: "/srv/.gamma", name: ".gamma", path: "/srv/.gamma" },
+        ],
+        workspaceParents: [],
+      },
+    });
+    const navigated = [];
+    const container = makeContainer();
+    const dispose = mountBoard({
+      container, path: "", navigate: (target) => navigated.push(target), host,
+    });
+    try {
+      await pickerFilled(container);
+      assert.deepEqual(pickerOptions(container), [
+        "available: /srv/alpha = alpha",
+        "available: /srv/_beta = _beta",
+        "available: /srv/.gamma = .gamma",
+      ]);
+
+      // Choosing one onboards it: it moves to "active" and its board opens.
+      const select = container.querySelector("#workspace-select");
+      select.value = "/srv/alpha";
+      select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+      await waitFor(() => pickerOptions(container)[0] === "active: /srv/alpha = alpha");
+      await waitFor(() => !container.querySelector("#board-wrap").hasAttribute("hidden"));
+      assert.deepEqual(pickerOptions(container), [
+        "active: /srv/alpha = alpha",
+        "available: /srv/_beta = _beta",
+        "available: /srv/.gamma = .gamma",
+      ]);
+      assert.deepEqual(
+        disk.get(`${home}/.openhands/vibe-manager/index.json`).workspaces.map((w) => w.path),
+        ["/srv/alpha"],
+      );
+      assert.ok(navigated.includes("/extensions/kanban-manager/board/alpha"));
+    } finally {
+      dispose();
+    }
+  });
+
+  /* Canvas's own workspace picker merges the two sources the same way: one
+     entry per path, and the registered entry wins over a parent's child. */
+  it("lists a path both registered and under a parent once, by its registered name", async () => {
+    dom.store.clear();
+    const { host } = hostWithStore({
+      workspaces: {
+        workspaces: [
+          { id: "/git/demo", name: "Demo (registered)", path: "/git/demo" },
+          { id: "/srv/alpha", name: "alpha", path: "/srv/alpha" },
+        ],
+        workspaceParents: [{ id: "/git", name: "git", path: "/git" }],
+      },
+      subdirs: [
+        { path: "/git/demo", name: "demo" },
+        { path: "/git/other", name: "other" },
+        // A parent's hidden and private subdirectories stay out.
+        { path: "/git/.cache", name: ".cache" },
+        { path: "/git/_scratch", name: "_scratch" },
+      ],
+    });
+    const container = makeContainer();
+    const dispose = mountBoard({ container, path: "", navigate: () => {}, host });
+    try {
+      await pickerFilled(container);
+      assert.deepEqual(pickerOptions(container), [
+        "available: /git/demo = Demo (registered)",
+        "available: /git/other = other",
+        "available: /srv/alpha = alpha",
+      ]);
+    } finally {
+      dispose();
+    }
+  });
+
+  /* Onboarded workspaces come from the board's own index. Listing what the
+     agent server knows about must neither offer them twice nor touch the
+     index, so existing boards load as they were. */
+  it("keeps an onboarded registered workspace in the active group only", async () => {
+    dom.store.clear();
+    const home = "/home/tester";
+    const indexPath = `${home}/.openhands/vibe-manager/index.json`;
+    const index = {
+      version: 1,
+      workspaces: [{ id: "w1", name: "alpha", path: "/srv/alpha", max_concurrent: 2 }],
+    };
+    const { host, calls, disk } = hostWithStore({
+      home,
+      files: { [indexPath]: structuredClone(index) },
+      workspaces: {
+        workspaces: [
+          { id: "/srv/alpha", name: "Alpha (registered)", path: "/srv/alpha" },
+          { id: "/srv/beta", name: "beta", path: "/srv/beta" },
+        ],
+        workspaceParents: [],
+      },
+    });
+    const container = makeContainer();
+    const dispose = mountBoard({ container, path: "", navigate: () => {}, host });
+    try {
+      await pickerFilled(container);
+      assert.deepEqual(pickerOptions(container), [
+        "active: /srv/alpha = alpha",
+        "available: /srv/beta = beta",
+      ]);
+      assert.deepEqual(disk.get(indexPath), index);
+      assert.equal(calls.some((c) => c.method === "POST"), false, "nothing is written");
+    } finally {
+      dispose();
+    }
+  });
+
+  it("falls back to the onboarded workspaces when /api/workspaces fails", async () => {
+    dom.store.clear();
+    const home = "/home/tester";
+    const { host } = hostWithStore({
+      home,
+      files: {
+        [`${home}/.openhands/vibe-manager/index.json`]: {
+          version: 1,
+          workspaces: [{ id: "w1", name: "alpha", path: "/srv/alpha", max_concurrent: 2 }],
+        },
+      },
+      workspacesError: Object.assign(new Error("404 Not Found"), { status: 404 }),
+    });
+    const container = makeContainer();
+    const dispose = mountBoard({ container, path: "alpha", navigate: () => {}, host });
+    try {
+      await waitFor(() => !container.querySelector("#board-wrap").hasAttribute("hidden"));
+      assert.deepEqual(pickerOptions(container), ["active: /srv/alpha = alpha"]);
+      assert.equal(container.querySelector("#api-setup").hasAttribute("hidden"), true);
+    } finally {
+      dispose();
+    }
   });
 
   it("links unfinished projects with their own colours and visible tooltips", async () => {

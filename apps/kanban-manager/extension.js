@@ -673,7 +673,12 @@ var Store = class {
           }
         })
       );
-      available = entries.flat().filter((item) => item.name && !item.name.startsWith(".") && !item.name.startsWith("_")).map((item) => ({ path: item.path, name: item.name }));
+      const children = entries.flat().filter((item) => item.name && !item.name.startsWith(".") && !item.name.startsWith("_")).map((item) => ({ path: item.path, name: item.name }));
+      const byPath = new Map(children.map((item) => [item.path, item]));
+      for (const ws of data?.workspaces || []) {
+        byPath.set(ws.path, { path: ws.path, name: ws.name });
+      }
+      available = [...byPath.values()];
     } catch {
       available = [];
     }
