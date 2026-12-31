@@ -165,3 +165,28 @@ def test_bitbucket_filter_matches_new_heads_of_the_repository(repository: str, p
     expression = _filter("bitbucket-data-center-pr-reviewer", {"repository": repository})
 
     assert bool(jmespath.search(expression, payload, options=SERVICE_OPTIONS)) is expected
+
+
+def _review_event(event_key, text=None, *, slug="payments"):
+    payload = _pull_request(event_key, slug=slug)
+    if text is not None:
+        payload["comment"] = {"id": 7, "text": text, "author": {"name": "reviewer"}}
+    return payload
+
+
+RELAY_CASES = [
+    ("a comment", _review_event("pr:comment:added", "Please rename this."), True),
+    ("a needs work review", _review_event("pr:reviewer:needs_work"), True),
+    ("the agent's own reply", _review_event("pr:comment:added", "[openhands] Renamed it."), False),
+    ("an edited comment", _review_event("pr:comment:edited", "Please rename this."), False),
+    ("an approval", _review_event("pr:reviewer:approved"), False),
+    ("a pull request opened", _review_event("pr:opened"), False),
+    ("a comment in another repository", _review_event("pr:comment:added", "Fix it.", slug="web"), False),
+]
+
+
+@pytest.mark.parametrize(("payload", "expected"), [c[1:] for c in RELAY_CASES], ids=[c[0] for c in RELAY_CASES])
+def test_relay_filter_passes_review_feedback_on_the_repository(payload: dict, expected: bool) -> None:
+    expression = _filter("bitbucket-data-center-review-relay", {"repository": PICKED})
+
+    assert bool(jmespath.search(expression, payload, options=SERVICE_OPTIONS)) is expected

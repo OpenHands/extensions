@@ -102,6 +102,15 @@ export const SKILLS_CATALOG = [
     "category": "code-hosting"
   },
   {
+    "name": "bitbucket-data-center-review-relay",
+    "description": "This skill should be used when the user asks to \"send Bitbucket Data Center review comments back to the conversation that opened the pull request\" or \"let the agent answer review feedback on its Bitbucket Data Center pull requests\".",
+    "triggers": [
+      "/bitbucket-data-center-review-relay:setup"
+    ],
+    "content": "# Bitbucket Data Center review feedback to the original conversation\n\nChoose **Bitbucket Data Center review feedback to the original conversation** in Automations > Templates\nand pick the repository. It needs the Bitbucket Data Center integration built into OpenHands Enterprise\n(Settings > Integrations) and the repository webhook installed from there.\n\nBefore creating it, confirm with the user:\n\n1. The conversations that open pull requests use the built-in `create_bitbucket_data_center_pr` tool.\n   It adds the conversation link to the description and records the pull request on the conversation.\n   The relay ignores a pull request opened any other way. The **Jira Data Center issue to Bitbucket Data\n   Center PR** template already asks for the tool.\n2. **Keep sandbox alive** is on for the automation that starts those conversations (its actions menu\n   on the automation's page). Without it the sandbox is deleted when that run ends and nothing can\n   continue there. A paused sandbox is resumed.\n3. The relay is created by the **same user** who owns those conversations. It can only see and message\n   that user's conversations.\n4. The organization that owns the relay has claimed the repository's Bitbucket project under\n   Organization Settings > Git Conversation Routing. Events from an unclaimed project are not delivered.\n5. The same repository has no other automation that answers review comments, or each comment is\n   handled twice.\n\nWithout the template (for example on a release whose gallery does not list it), pack\n[`scripts/main.py`](scripts/main.py) with a `config.json` and create a script automation as described in\n[README.md](README.md).",
+    "category": "automations"
+  },
+  {
     "name": "canvas-extension-api",
     "description": "This skill should be used when the user asks to \"create an OpenHands App\", \"scaffold a Canvas App\", \"build an app with the Canvas Extensions API\", \"build an Agent Canvas App\", \"bundle a single-file Canvas App\", \"build a Sidecar-backed Canvas App\", \"add onboarding for an App service\", \"add a custom interface to Agent Canvas\", \"validate an OpenHands App\", \"make a Canvas App look native\", \"match Agent Canvas styles\", \"style a canvas extension\", \"reuse OpenHands design tokens\", \"add native Tailwind classes to an app\", or mentions Canvas Apps, Agent Canvas extensions, Blob-importable app bundles, registerPage, app pages, Sidecars, or canvas extension packages.",
     "triggers": [],

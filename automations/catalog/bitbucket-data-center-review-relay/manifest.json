@@ -1,0 +1,93 @@
+{
+  "id": "bitbucket-data-center-review-relay",
+  "version": "1.0.0",
+  "name": "Bitbucket Data Center review feedback to the original conversation",
+  "category": "Code review",
+  "description": "Send each new review comment, and each \"needs work\" review, on a Bitbucket Data Center pull request to the OpenHands conversation that opened it. The agent continues in the same sandbox and checkout, so it can answer or push a fix without cloning again. Before you set it up: the conversations must open pull requests with the built-in Bitbucket Data Center create pull request tool (the Jira Data Center issue to Bitbucket Data Center PR template does); turn on Keep sandbox alive in the actions menu of the automation that starts them; create this relay as the same user who owns them; and have your organization claim the repository's Bitbucket project (Organization Settings > Git Conversation Routing), or its events are not delivered.",
+  "diagram": "flowchart TD\n  A([\"Review comment on a PR\"]) --> B[\"Find the conversation that opened the PR\"]\n  B --> C{\"Did it open this PR?\"}\n  C -->|yes| D[\"Resume its sandbox, send the comment\"]\n  C -->|no| E[\"Send nothing, log why\"]",
+  "requires": {
+    "integrations": {},
+    "features": [
+      "customTarball"
+    ],
+    "builtInIntegrations": [
+      "bitbucket_data_center"
+    ]
+  },
+  "popularityRank": 82,
+  "estimatedSetupMinutes": 4,
+  "exampleImplementation": "Trigger: the Bitbucket Data Center webhook that the instance's built-in Bitbucket Data Center integration installs on the repository and forwards to the automation service (source bitbucket_data_center). The filter passes new pull request comments (inline comments and replies included) and \"needs work\" reviews on the configured repository, except comments that start with [openhands].\n\nSet up the conversations that open pull requests first:\n1. Each conversation must open its pull request with the built-in create pull request tool for Bitbucket Data Center (the Jira Data Center issue to Bitbucket Data Center PR template does). The tool adds the conversation link to the description and records the pull request on the conversation; a pull request opened another way is ignored.\n2. On the automation that starts those conversations, turn on Keep sandbox alive in its actions menu, so the sandbox is kept when the run ends. Paused sandboxes are resumed; a deleted one cannot be.\n3. Create this relay as the same user who owns those conversations: it can only reach that user's conversations.\n4. The organization that owns the relay claims the repository's Bitbucket project under Organization Settings > Git Conversation Routing; the instance forwards no events from an unclaimed project.\n\nFor each event, a short script run:\n1. Skips comments from the listed accounts and comments starting with [openhands], which the agent is asked to put at the start of its own pull request comments.\n2. Reads the conversation link in the pull request description and checks that the conversation recorded opening this pull request (same number, same PROJECT/slug). Otherwise it sends nothing and the run fails with the refusal as its error, so an edited link cannot redirect feedback.\n3. Resumes the conversation's sandbox if it is paused, then sends the comment as the next message, with bounded retries.\n4. If the sandbox is gone or the message cannot be sent, the run fails with the reason in its log and posts a short [openhands] reply on the pull request.",
+  "setup": {
+    "version": "1.0",
+    "mode": "direct",
+    "form": {
+      "triggers": {
+        "event": {
+          "source": {
+            "type": "select",
+            "label": "Event source",
+            "help": "Pull request events from the Bitbucket Data Center integration built into this instance.",
+            "default": "bitbucket_data_center",
+            "required": true,
+            "options": [
+              {
+                "value": "bitbucket_data_center",
+                "label": "Bitbucket Data Center"
+              }
+            ]
+          },
+          "on": {
+            "type": "select",
+            "label": "Bitbucket events",
+            "help": "New comments, inline comments and replies, and \"needs work\" reviews on the repository's pull requests.",
+            "default": "pr:*",
+            "required": true,
+            "options": [
+              {
+                "value": "pr:*",
+                "label": "Pull request comments and reviews"
+              }
+            ]
+          }
+        }
+      },
+      "args": {
+        "repository": {
+          "type": "repo-picker",
+          "label": "Repository",
+          "help": "The Bitbucket Data Center repository whose review feedback is sent on. Pick it from your Bitbucket Data Center connection, or enter its HTTP clone URL. Create this automation as the user who owns the conversations that open its pull requests, and turn on Keep sandbox alive on the automation that starts them.",
+          "provider": "bitbucket_data_center",
+          "required": true,
+          "constraints": {
+            "maxLength": 500,
+            "format": "safeExpressionLiteral"
+          }
+        },
+        "ignoreAuthors": {
+          "type": "text",
+          "label": "Accounts to ignore (optional)",
+          "help": "Comma-separated Bitbucket user names whose comments are never sent on, such as other bots. Comments starting with [openhands] are always ignored.",
+          "default": "",
+          "required": false,
+          "constraints": {
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "bundle": {
+      "version": "1.0.0",
+      "entrypoint": "python3 main.py",
+      "timeout": 420,
+      "files": {
+        "main.py": "skills/bitbucket-data-center-review-relay/scripts/main.py"
+      },
+      "config": {
+        "repository": "{{form.repository}}",
+        "ignore_authors": "{{form.ignoreAuthors}}"
+      }
+    },
+    "filter": "(eventKey == 'pr:reviewer:needs_work' || (eventKey == 'pr:comment:added' && !starts_with(comment.text || '', '[openhands]'))) && (ends_with(lower('{{form.repository}}'), lower(join('', ['/scm/', pullRequest.toRef.repository.project.key, '/', pullRequest.toRef.repository.slug, '.git']))) || ends_with(lower('{{form.repository}}'), lower(join('', ['/scm/', pullRequest.toRef.repository.project.key, '/', pullRequest.toRef.repository.slug]))))",
+    "message": "This deployment cannot create the review feedback relay directly. Explain that it needs script automations with the bitbucket_data_center event source, and that the conversations that open pull requests must use the built-in Bitbucket Data Center create pull request tool and keep their sandbox alive."
+  }
+}

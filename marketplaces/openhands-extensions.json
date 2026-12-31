@@ -834,6 +834,13 @@
       ]
     },
     {
+      "name": "bitbucket-data-center-review-relay",
+      "source": "./skills/bitbucket-data-center-review-relay",
+      "description": "Send Bitbucket Data Center review comments to the OpenHands conversation that opened the pull request.",
+      "category": "automations",
+      "keywords": ["bitbucket", "bitbucket-data-center", "pull-request", "code-review", "automation"]
+    },
+    {
       "name": "gitlab-mr-reviewer",
       "source": "./skills/gitlab-mr-reviewer",
       "description": "Review labelled GitLab merge requests at the exact head and post one actionable review note per head.",
