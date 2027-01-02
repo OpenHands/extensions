@@ -102,6 +102,16 @@
             "min": 1
           }
         },
+        "maxDiffLines": {
+          "type": "number",
+          "label": "Max diff lines",
+          "help": "Maximum changed lines (additions + deletions) allowed before the reviewer skips starting a review conversation and asks for smaller pull requests. Set to 0 to disable the limit.",
+          "default": 800,
+          "required": true,
+          "constraints": {
+            "min": 0
+          }
+        },
         "reviewTone": {
           "type": "select",
           "label": "Review tone",
@@ -156,6 +166,7 @@
         "trigger_label": "{{form.triggerLabel}}",
         "trigger_reviewer": "{{form.triggerReviewer}}",
         "max_new_per_run": "{{form.maxNewPerRun}}",
+        "max_diff_lines": "{{form.maxDiffLines}}",
         "review_tone": "{{form.reviewTone}}",
         "maintainers": "{{form.maintainers}}",
         "github_token_secret": "{{form.githubTokenSecret}}"

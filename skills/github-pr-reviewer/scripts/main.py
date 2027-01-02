@@ -60,6 +60,9 @@ DEFAULT_OPENHANDS_URL = "http://localhost:8000"
 # keeps a first scan over a large backlog from starting an agent for every
 # eligible pull request at once.
 MAX_NEW_PER_RUN = 2
+# Maximum changed lines (additions + deletions) allowed before the reviewer
+# skips starting an LLM conversation. Set to 0 to disable the size gate.
+MAX_DIFF_LINES = 800
 # Repository permissions that make a pull request author trusted. The review
 # runs a trusted head's tests; any other head is read and never run.
 TRUSTED_AUTHOR_PERMISSIONS = frozenset({"admin", "maintain", "write"})
@@ -93,6 +96,7 @@ _CONFIG_TYPES: dict[str, type] = {
     "review_style_instructions": str,
     "repo_review_guide_path": str,
     "max_new_per_run": int,
+    "max_diff_lines": int,
     "openhands_url": str,
 }
 
@@ -123,10 +127,10 @@ def load_config(directory: Path | None = None) -> dict:
         # 2) even though the form field is numeric. Accept a whole-number string
         # and coerce it, so a rendering quirk never takes the automation down at
         # import; anything else (a float, "two", a bool) is still a hard error.
-        if key == "max_new_per_run" and isinstance(value, str):
+        if key in ("max_new_per_run", "max_diff_lines") and isinstance(value, str):
             if not (value.isascii() and value.isdigit()):
                 raise SystemExit(
-                    f"{CONFIG_FILENAME}: max_new_per_run must be an integer, "
+                    f"{CONFIG_FILENAME}: {key} must be an integer, "
                     f"got {value!r}"
                 )
             value = int(value)
@@ -148,6 +152,10 @@ def load_config(directory: Path | None = None) -> dict:
         if key == "max_new_per_run" and value < 1:
             raise SystemExit(
                 f"{CONFIG_FILENAME}: max_new_per_run must be at least 1"
+            )
+        if key == "max_diff_lines" and value < 0:
+            raise SystemExit(
+                f"{CONFIG_FILENAME}: max_diff_lines must be at least 0"
             )
         config[key] = value
     return config
@@ -194,7 +202,19 @@ REVIEW_TONE = _CONFIG.get("review_tone", REVIEW_TONE)
 REVIEW_STYLE_INSTRUCTIONS = _CONFIG.get("review_style_instructions", REVIEW_STYLE_INSTRUCTIONS)
 REPO_REVIEW_GUIDE_PATH = _CONFIG.get("repo_review_guide_path", REPO_REVIEW_GUIDE_PATH)
 MAX_NEW_PER_RUN = _CONFIG.get("max_new_per_run", MAX_NEW_PER_RUN)
+MAX_DIFF_LINES = _CONFIG.get("max_diff_lines", MAX_DIFF_LINES)
 DEFAULT_OPENHANDS_URL = _CONFIG.get("openhands_url", DEFAULT_OPENHANDS_URL)
+
+
+def pr_diff_lines(pr: dict) -> int:
+    """Return total changed lines (additions + deletions) for a full PR object."""
+    return int(pr.get("additions") or 0) + int(pr.get("deletions") or 0)
+
+
+def exceeds_diff_budget(pr: dict, max_diff_lines: int | None = None) -> bool:
+    """Return whether `pr` exceeds the diff-line budget (`0` disables)."""
+    budget = MAX_DIFF_LINES if max_diff_lines is None else max_diff_lines
+    return budget > 0 and pr_diff_lines(pr) > budget
 
 DONE_DEBOUNCE = 15
 TERMINAL_STATUSES = {"idle", "finished", "error", "stuck"}
@@ -1329,6 +1349,42 @@ def _process_repo(
         key = _review_key(number, label_event["id"])
         if key in reviews:
             print(f"  PR #{number} label event {label_event['id']} already tracked ({reviews[key].get('status')})")
+            continue
+
+        if exceeds_diff_budget(fresh_pr):
+            diff_lines = pr_diff_lines(fresh_pr)
+            print(
+                f"  PR #{number} exceeds max_diff_lines "
+                f"({diff_lines} > {MAX_DIFF_LINES}); skipping review"
+            )
+            posted = _post_github_comment(
+                github_token,
+                repo,
+                number,
+                _with_ai_disclosure(
+                    f"### 📏 Review skipped: pull request exceeds diff budget\n\n"
+                    f"The current head `{fresh_head_sha[:12]}` has `{diff_lines}` changed lines "
+                    f"(additions + deletions), above the configured `max_diff_lines` limit of "
+                    f"`{MAX_DIFF_LINES}`, so no review conversation was started.\n\n"
+                    "Split this change into smaller pull requests, or raise `max_diff_lines` "
+                    "(`0` disables the limit), and re-apply the trigger label to review."
+                ),
+            )
+            if posted:
+                reviews[key] = {
+                    "pr_number": number,
+                    "head_sha": fresh_head_sha,
+                    "trigger_label_event_id": label_event["id"],
+                    "trigger_label_event_created_at": label_event.get("created_at"),
+                    "html_url": fresh_pr.get("html_url", ""),
+                    "status": "gated_large",
+                    "diff_lines": diff_lines,
+                    "max_diff_lines": MAX_DIFF_LINES,
+                    "conversation_id": None,
+                    "workspace_dir": None,
+                    "last_activity": time.time(),
+                }
+                persist()
             continue
 
         conv_id = _process_review_request(

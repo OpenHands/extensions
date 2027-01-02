@@ -821,5 +821,81 @@ class TestNormalizeRepo(unittest.TestCase):
         self.assertIn("not a repo", str(caught.exception))
 
 
+# ── Diff-size budget gate ─────────────────────────────────────────────────────
+
+
+class TestMaxDiffLines(_CheckoutTestCase):
+    def _run_process_repo(self, pr, event_id, state):
+        comments = []
+        started = []
+
+        def fake_post(token, repo, number, body):
+            comments.append((number, body))
+            return True
+
+        with (
+            patch.object(main, "MAX_DIFF_LINES", 800),
+            patch.object(main, "_verify_repo"),
+            patch.object(main, "load_state", return_value=state),
+            patch.object(main, "save_state"),
+            patch.object(main, "_list_open_prs", return_value=[pr]),
+            patch.object(main, "_get_pr", return_value=pr),
+            patch.object(
+                main,
+                "_latest_trigger_label_event",
+                return_value={"id": event_id, "created_at": "2027-01-01T00:00:00Z"},
+            ),
+            patch.object(main, "_post_github_comment", side_effect=fake_post),
+            patch.object(
+                main,
+                "_process_review_request",
+                side_effect=lambda *a, **k: started.append(a[5]["head"]["sha"]) or "conv-1",
+            ),
+        ):
+            main._process_repo("owner/repo", "tok", "http://agent", "key", "http://oh")
+        return comments, started
+
+    def test_parity_helpers(self):
+        big = {"additions": 2765, "deletions": 47}
+        small = {"additions": 692, "deletions": 1}
+        self.assertEqual(main.pr_diff_lines(big), 2812)
+        self.assertTrue(main.exceeds_diff_budget(big, 800))
+        self.assertFalse(main.exceeds_diff_budget(small, 800))
+        self.assertFalse(main.exceeds_diff_budget(big, 0))
+
+    def test_process_repo_skips_large_pr_once_and_reviews_later_smaller_head(self):
+        state = {"reviews": {}, "prs": {}}
+        big_pr = {
+            "number": 7,
+            "head": {"sha": "bigsha123456"},
+            "labels": [{"name": main.TRIGGER_LABEL}],
+            "additions": 2765,
+            "deletions": 47,
+        }
+        comments, started = self._run_process_repo(big_pr, 101, state)
+        self.assertEqual(started, [])
+        self.assertEqual(len(comments), 1)
+        self.assertIn("2812", comments[0][1])
+        self.assertIn("AI", comments[0][1])
+        self.assertEqual(state["reviews"]["7:label:101"]["status"], "gated_large")
+
+        # Repeat poll for the same label event must not repost or start a review.
+        comments2, started2 = self._run_process_repo(big_pr, 101, state)
+        self.assertEqual(comments2, [])
+        self.assertEqual(started2, [])
+
+        # Later smaller head with a new label event reviews normally.
+        small_pr = {
+            "number": 7,
+            "head": {"sha": "smallsha1234"},
+            "labels": [{"name": main.TRIGGER_LABEL}],
+            "additions": 692,
+            "deletions": 1,
+        }
+        comments3, started3 = self._run_process_repo(small_pr, 102, state)
+        self.assertEqual(comments3, [])
+        self.assertEqual(started3, ["smallsha1234"])
+
+
 if __name__ == "__main__":
     unittest.main()
