@@ -933,7 +933,27 @@ class PullRequestReviewer(GitHubRepository):
         """
         short = sha[:12]
         listed = "\n".join(f"- `{name}`" for name in names)
-        if state == "blocked":
+        if state == "large":
+            heading = "### 📏 Review skipped: pull request exceeds diff budget"
+            lead = (
+                f"The current head `{short}` is above the configured "
+                "automated-review size budget, so no review conversation was "
+                "started:"
+            )
+            action = (
+                "Split this change into smaller pull requests, or raise "
+                "`max_diff_lines` (`0` disables the limit). "
+                + (
+                    "The scheduled scan retries automatically once the head is "
+                    "within the budget."
+                    if scheduled
+                    else f"Once the head is within the budget, remove the "
+                    f"outstanding `{self.trigger_reviewer}` request and request "
+                    f"`{self.trigger_reviewer}` again: GitHub will not accept "
+                    "a second request while the first is still outstanding."
+                )
+            )
+        elif state == "blocked":
             heading = "### ⚠️ Review paused: current-head checks did not pass"
             lead = (
                 f"The current head `{short}` has checks that did not pass, so no "
@@ -1009,6 +1029,19 @@ class PullRequestReviewer(GitHubRepository):
         without starting an agent.
         """
         sha = pr["head"]["sha"]
+        max_diff_lines = self.config.get("max_diff_lines", workflow.MAX_DIFF_LINES)
+        if workflow.exceeds_diff_budget(pr, max_diff_lines):
+            diff_lines = workflow.pr_diff_lines(pr)
+            names = [f"{diff_lines} changed lines (limit: {max_diff_lines})"]
+            if explain:
+                marker = f"{CHECK_GATE_MARKER}large:{sha} -->"
+                self._gate_comment(
+                    pr["number"],
+                    marker,
+                    self._gate_body(sha, "large", names, scheduled),
+                    names,
+                )
+            return "large", sha
         if requested:
             return "green", sha
         state, names = self._classify_check_runs(pr)

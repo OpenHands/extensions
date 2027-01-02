@@ -105,7 +105,14 @@ symbolic base branch carries no branch rules of its own:
 An explicit `all-hands-bot` review request is the intake-policy exception: the
 caller asked for that head by name, so the request dispatches even when required
 CI is red or pending, and the gate leaves no explanatory comment. Draft, scope,
-exact-head, and delivery-deduplication safeguards still apply. A blocked or
+exact-head, diff-budget, and delivery-deduplication safeguards still apply.
+Before checking CI or applying the `requested` bypass, the gate checks
+`additions + deletions` against `max_diff_lines` (default `800`; `0` disables).
+A head over the budget returns gate state `large` (logged as `review-large`) and
+starts no conversation: explicitly requested or trigger-labeled heads receive
+one managed comment with marker `<!-- openhands-review-gate:large:<sha> -->`
+and the deterministic no-AI disclosure, while unrequested candidates are skipped
+silently. A blocked or
 waiting scheduled stop consumes no trigger: once the head's required checks are
 non-blocking, the scheduled scan, or a new `all-hands-bot` review request,
 starts the normal review.
@@ -391,6 +398,7 @@ substitutions near the top of the file:
 | `REVIEW_STYLE_INSTRUCTIONS = ""` | `REVIEW_STYLE_INSTRUCTIONS = "{style_instructions}"` |
 | `REPO_REVIEW_GUIDE_PATH = ".agents/skills/custom-codereview-guide.md"` | leave unchanged to auto-load a repo review guide at this path, or set to `""` to disable |
 | `MAX_NEW_PER_RUN = 2` | leave unchanged to bound a scheduled scan to two new review conversations across all repositories, or raise it if the deployment can hold more agents at once |
+| `MAX_DIFF_LINES = 800` | leave unchanged to skip PRs over 800 changed lines (`additions + deletions`), adjust via `max_diff_lines`, or set to `0` to disable |
 | `DEFAULT_OPENHANDS_URL = "http://localhost:8000"` | leave unchanged unless the user has a preference |
 
 Use a safe string writer such as `json.dumps(value)` when inserting user-provided

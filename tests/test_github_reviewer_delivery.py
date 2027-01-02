@@ -3250,3 +3250,105 @@ def test_priority_gates_real_handoff(
     submitted = {"id": 42} if trigger_kind == "submitted" else None
     assert run._finish_completed_review(pr, trigger, submitted_review=submitted)
     assert writes == ([{"reviewers": ["maintainer"]}] if expected else [])
+
+
+# --------------------------------------------------------------------------- #
+# Diff-size budget gate (`max_diff_lines`, default 800; 0 disables)
+# --------------------------------------------------------------------------- #
+
+
+def test_the_rendered_config_reads_max_diff_lines_including_zero_and_strings(
+    tmp_path, monkeypatch
+):
+    module = worker("github-pr-reviewer", tmp_path, monkeypatch)
+    for raw, expected in [(1200, 1200), (0, 0), ("500", 500)]:
+        (tmp_path / "github-pr-reviewer" / "config.json").write_text(
+            json.dumps({"repos": ["owner/one"], "max_diff_lines": raw})
+        )
+        config = module.workflow.load_config(tmp_path / "github-pr-reviewer")
+        assert config["max_diff_lines"] == expected
+        assert isinstance(config["max_diff_lines"], int)
+
+
+@pytest.mark.parametrize("bad", [-1, True, False, 1.5, "eight-hundred", "-5"])
+def test_the_rendered_config_rejects_a_misbehaving_max_diff_lines(
+    tmp_path, monkeypatch, bad
+):
+    module = worker("github-pr-reviewer", tmp_path, monkeypatch)
+    (tmp_path / "github-pr-reviewer" / "config.json").write_text(
+        json.dumps({"repos": ["owner/one"], "max_diff_lines": bad})
+    )
+    with pytest.raises(SystemExit):
+        module.workflow.load_config(tmp_path / "github-pr-reviewer")
+
+
+def test_reviewer_gates_large_pr_before_requested_bypass_and_upserts_comment(
+    tmp_path, monkeypatch, capsys
+):
+    module, run = _reviewer(tmp_path, monkeypatch)
+    pr = {**_labeled_pr(2, "head-big"), "additions": 2765, "deletions": 47}
+    assert module.workflow.exceeds_diff_budget(pr, 800) is True
+    assert module.workflow.exceeds_diff_budget({"additions": 692, "deletions": 1}, 800) is False
+
+    # First run: posts managed `large` gate comment and logs `review-large`.
+    run.gh_pages = _gate_pages(pr, [])
+    run.gh = Mock(side_effect=[{"id": 99}, pr, {"id": 901}])
+    run.run()
+    run.dispatcher.deliver.assert_not_called()
+    posts = [c for c in _gate_comment_calls(run) if c.args[0] == "POST"]
+    assert len(posts) == 1
+    body = posts[0].args[2]["body"]
+    assert "<!-- openhands-review-gate:large:head-big -->" in body
+    assert module.WORKFLOW_DISCLOSURE in body
+    assert "2812 changed lines (limit: 800)" in body
+    out = capsys.readouterr().out
+    assert '"disposition": "review-large"' in out
+
+    # Repeat run with identical comment: no duplicate POST or PATCH.
+    existing = _comment(body, comment_id=901)
+    run.gh_pages = _gate_pages(pr, [existing])
+    run.gh = Mock(side_effect=[{"id": 99}, pr])
+    run.run()
+    assert _gate_comment_calls(run) == []
+    assert [c for c in run.gh.call_args_list if c.args[0] == "PATCH"] == []
+
+    # Even an explicit event-mode request is gated when over budget.
+    run.gh = Mock(side_effect=[{}])
+    state, sha = run._gate_head(pr, requested=True, scheduled=False, explain=True)
+    assert (state, sha) == ("large", "head-big")
+
+
+def test_unrequested_large_pr_skips_silently_and_smaller_or_disabled_reviews(
+    tmp_path, monkeypatch, capsys
+):
+    module, (one,) = _scan_reviewers(tmp_path, monkeypatch, ["owner/one"])
+    big = {**_unrequested_pr(5, "head-big"), "additions": 2765, "deletions": 47}
+    gate_comments = []
+    one._gate_comment = lambda *a, **k: gate_comments.append(a)
+    _wire_scan(one, [big], 101)
+    one.run()
+    assert one.dispatcher.seen == {}
+    assert gate_comments == []
+    assert '"disposition": "review-large"' in capsys.readouterr().out
+
+    # A head within budget (+692/-1) reviews normally.
+    small = {**_unrequested_pr(5, "head-small"), "additions": 692, "deletions": 1}
+    _wire_scan(one, [small], 101)
+    one.run()
+    assert one.dispatcher.seen == {"101:pr:5": "scan:owner/one:5:head-small"}
+
+    # Setting max_diff_lines = 0 disables the gate.
+    one.config["max_diff_lines"] = 0
+    _wire_scan(one, [big], 101)
+    one.run()
+    assert one.dispatcher.seen["101:pr:5"] == "scan:owner/one:5:head-big"
+    assert module.workflow.exceeds_diff_budget(big, 0) is False
+
+
+def test_raised_budget_allows_previously_gated_head(tmp_path, monkeypatch):
+    _module, run = _reviewer(tmp_path, monkeypatch)
+    pr = {**_labeled_pr(2, "head-big"), "additions": 900, "deletions": 50}
+    run.config["max_diff_lines"] = 800
+    assert run._gate_head(pr, requested=False, scheduled=True, explain=False)[0] == "large"
+    run.config["max_diff_lines"] = 1000
+    assert run._gate_head(pr, requested=True, scheduled=False, explain=False)[0] == "green"

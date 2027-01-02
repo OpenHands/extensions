@@ -36,6 +36,10 @@ This skill is activated by:
 - Examines the whole unrequested backlog on each scheduled scan, while the
   global `max_new_per_run` quota limits only newly created review conversations;
   blocked or pending heads consume no launch slot
+- Skips starting a review conversation when a pull request's total diff
+  (`additions + deletions`) exceeds `max_diff_lines` (default `800`; `0`
+  disables), posting one managed `large` gate comment on requested or labeled
+  PRs and skipping unrequested PRs silently
 - Posts no managed gate comment for an unrequested PR that is merely red or
   pending - the comment answers an explicit request, so a scan over a large
   backlog cannot storm the PRs with comments
